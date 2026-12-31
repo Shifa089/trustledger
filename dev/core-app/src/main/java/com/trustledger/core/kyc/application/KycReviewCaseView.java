@@ -1,6 +1,7 @@
 package com.trustledger.core.kyc.application;
 
 import com.trustledger.core.kyc.KycLevel;
+import com.trustledger.core.kyc.domain.DocumentType;
 import com.trustledger.core.kyc.domain.KycCase;
 import com.trustledger.core.kyc.domain.KycDocument;
 import com.trustledger.core.kyc.domain.KycStatus;
@@ -11,15 +12,18 @@ import java.util.UUID;
 
 /**
  * A KYC case as a compliance officer sees it: the address in clear (they compare it with the address proof),
- * the document list and who decided what. {@code toString()} masks the address.
+ * the customer's identity from their minimum KYC masked (null when none is stored, e.g. a seeded demo user), the
+ * document list with the required types still missing, and who decided what. {@code toString()} masks the address.
  */
 public record KycReviewCaseView(UUID id, UUID userId, KycLevel level, KycStatus status, String address,
-        List<KycDocumentView> documents, UUID verifiedBy, Instant verifiedAt, UUID approvedBy, Instant approvedAt,
+        MaskedIdentityView identity, List<KycDocumentView> documents, List<DocumentType> missingDocuments,
+        UUID verifiedBy, Instant verifiedAt, UUID approvedBy, Instant approvedAt,
         UUID rejectedBy, Instant rejectedAt, String rejectionReason, Instant createdAt, Instant updatedAt) {
 
-    static KycReviewCaseView of(KycCase c, List<KycDocument> documents) {
+    static KycReviewCaseView of(KycCase c, MaskedIdentityView identity, List<KycDocument> documents,
+            List<DocumentType> missingDocuments) {
         return new KycReviewCaseView(c.getId(), c.getUserId(), c.getLevel(), c.getStatus(), c.getAddress(),
-                documents.stream().map(KycDocumentView::of).toList(), c.getVerifiedBy(), c.getVerifiedAt(),
+                identity, documents.stream().map(KycDocumentView::of).toList(), missingDocuments, c.getVerifiedBy(), c.getVerifiedAt(),
                 c.getApprovedBy(), c.getApprovedAt(), c.getRejectedBy(), c.getRejectedAt(), c.getRejectionReason(),
                 c.getCreatedAt(), c.getUpdatedAt());
     }

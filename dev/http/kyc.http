@@ -67,12 +67,20 @@ this is plain text, not a PDF
 GET {{api}}/api/v1/compliance/kyc-cases?status=SUBMITTED&page=0&size=20
 Authorization: Bearer {{officer1_token}}
 
-### officer1: case detail (address in clear, document list)
+### officer1: only cases that can be verified (documents=WAITING: a required document is still missing)
+GET {{api}}/api/v1/compliance/kyc-cases?status=SUBMITTED&documents=COMPLETE
+Authorization: Bearer {{officer1_token}}
+
+### officer1: case detail (address in clear, name/date of birth/PAN masked, document list)
 GET {{api}}/api/v1/compliance/kyc-cases/{{kyc_case_id}}
 Authorization: Bearer {{officer1_token}}
 
 ### officer1: presigned link to the PAN card, valid 5 minutes -> 200 {url, expiresAt}
 GET {{api}}/api/v1/compliance/kyc-cases/{{kyc_case_id}}/documents/{{kyc_doc_id}}
+Authorization: Bearer {{officer1_token}}
+
+### officer1: name, date of birth and PAN in clear, to compare with the documents -> 200, no-store, audited every time
+POST {{api}}/api/v1/compliance/kyc-cases/{{kyc_case_id}}/reveal
 Authorization: Bearer {{officer1_token}}
 
 ### officer1 (maker): verify -> 200 VERIFIED

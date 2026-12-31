@@ -23,6 +23,12 @@ public interface IdentityApi {
     UUID ensureUserId(String keycloakSubject);
 
     /**
+     * FR-ID-3: has the user accepted the current versions of the required policies (TERMS and PRIVACY)? False again
+     * after a new version is published, until they accept it.
+     */
+    boolean hasRequiredConsents(UUID userId);
+
+    /**
      * Looks a user up by mobile number through the blind index, e.g. the recipient of a P2P transfer
      * (FR-P-1). Accepts common formats ({@code 9876543210}, {@code +91 98765 43210}, {@code 09876543210}).
      * Empty for an unknown or malformed number; it never says which.

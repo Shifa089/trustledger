@@ -42,7 +42,7 @@ they give today.
 | GET | `/kyc/me` | CUSTOMER | auth.http, kyc.http, demo.http |
 | GET | `/compliance/kyc-cases` | COMPLIANCE_OFFICER | kyc.http |
 | GET | `/compliance/kyc-cases/{id}` | COMPLIANCE_OFFICER | kyc.http |
-| POST | `/compliance/kyc-cases/{id}/verify`, `/approve`, `/reject` | COMPLIANCE_OFFICER | kyc.http |
+| POST | `/compliance/kyc-cases/{id}/verify`, `/approve`, `/reject`, `/reveal` | COMPLIANCE_OFFICER | kyc.http |
 | GET | `/compliance/kyc-cases/{id}/documents/{docId}` | COMPLIANCE_OFFICER | kyc.http |
 | GET | `/wallets/me` | CUSTOMER | wallet.http, demo.http |
 | GET | `/wallets/me/limit-usage` | CUSTOMER | wallet.http |

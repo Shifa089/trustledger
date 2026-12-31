@@ -24,8 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Minimum KYC (FR-KYC-1, FR-KYC-4). Formats are checked by Bean Validation at the edge and again by the
- * aggregate; this service adds the rules that need state or time: one MIN case per user, 18+ in India,
- * one account per mobile number. Then the case is approved automatically (the OTP check is simulated)
+ * aggregate; this service adds the rules that need state or time: one MIN case per user, consent to
+ * the current policies (FR-ID-3), 18+ in India, one account per mobile number. Then the case is approved automatically (the OTP check is simulated)
  * and {@link KycLevelUpgraded} is published.
  * <p>
  * Everything runs in one transaction: if any step fails, neither the phone on the user nor the case is
@@ -60,6 +60,11 @@ public class MinKycService {
     public KycCaseView submit(MinKycCommand command) {
         if (cases.existsByUserIdAndLevelAndStatusNot(command.userId(), KycLevel.MIN, KycStatus.REJECTED)) {
             throw alreadySubmitted();
+        }
+        // FR-ID-3: no personal data is taken before the customer agreed to how it is used.
+        if (!identity.hasRequiredConsents(command.userId())) {
+            throw new TrustLedgerException(ErrorCode.CONSENT_REQUIRED,
+                    "Accept the current terms of use and privacy policy first.");
         }
         Instant now = clock.instant();
         LocalDate today = LocalDate.ofInstant(now, INDIA);

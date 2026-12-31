@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router'
-import { KYC_REVIEW_STATUSES, useKycQueue } from '@/api/compliance'
+import { useKycQueue, type DocumentsFilter } from '@/api/compliance'
 import { useMe } from '@/api/me'
 import type { KycStatus } from '@/api/types'
 import { ErrorAlert } from '@/components/ErrorAlert'
@@ -18,26 +18,56 @@ import { Button } from '@/components/ui/button'
 import { formatDateTime } from '@/lib/dates'
 import { pageFrom } from '@/lib/staff'
 import { cn } from '@/lib/utils'
+import { DOCUMENT_LABELS } from '../kyc/documents'
 
-function statusFrom(search: URLSearchParams): KycStatus {
-  const value = search.get('status')
-  return KYC_REVIEW_STATUSES.find((status) => status === value) ?? 'SUBMITTED'
+interface QueueTab {
+  label: string
+  status: KycStatus
+  documents?: DocumentsFilter
+  empty: string
+}
+
+/** A submitted case without its documents can't be verified, so it is not the officer's work yet. */
+const TO_VERIFY: QueueTab = {
+  label: 'To verify',
+  status: 'SUBMITTED',
+  documents: 'COMPLETE',
+  empty: 'No cases to verify.',
+}
+const TABS: readonly QueueTab[] = [
+  TO_VERIFY,
+  {
+    label: 'Waiting for documents',
+    status: 'SUBMITTED',
+    documents: 'WAITING',
+    empty: 'No cases are waiting for documents.',
+  },
+  { label: 'Verified', status: 'VERIFIED', empty: 'No verified cases.' },
+  { label: 'Approved', status: 'APPROVED', empty: 'No approved cases.' },
+  { label: 'Rejected', status: 'REJECTED', empty: 'No rejected cases.' },
+]
+
+function tabFrom(search: URLSearchParams): QueueTab {
+  if (search.get('documents') === 'WAITING') return TABS.find((tab) => tab.documents === 'WAITING') ?? TO_VERIFY
+  const status = search.get('status')
+  return TABS.find((tab) => tab.status === status) ?? TO_VERIFY
 }
 
 /**
- * /compliance/kyc: the full-KYC queue, oldest first (SPEC §5). Status and page live in the URL. No personal data
+ * /compliance/kyc: the full-KYC queue, oldest first (SPEC §5). Tab and page live in the URL. No personal data
  * here: the review page shows the address only once an officer opens a case.
  */
 export function KycQueuePage() {
   const [search, setSearch] = useSearchParams()
-  const status = statusFrom(search)
+  const tab = tabFrom(search)
   const page = pageFrom(search)
-  const queue = useKycQueue(status, page)
+  const queue = useKycQueue(tab.status, tab.documents, page)
   const me = useMe()
 
-  const go = (nextStatus: KycStatus, nextPage: number) => {
+  const go = (next: QueueTab, nextPage: number) => {
     const params = new URLSearchParams()
-    if (nextStatus !== 'SUBMITTED') params.set('status', nextStatus)
+    if (next.status !== 'SUBMITTED') params.set('status', next.status)
+    if (next.documents === 'WAITING') params.set('documents', 'WAITING')
     if (nextPage > 0) params.set('page', String(nextPage + 1))
     setSearch(params)
   }
@@ -48,19 +78,19 @@ export function KycQueuePage() {
         title="KYC queue"
         intro="Full-KYC cases, oldest first. One officer verifies, a different officer approves (maker-checker)."
       />
-      <div role="tablist" aria-label="Case status" className="flex flex-wrap gap-2">
-        {KYC_REVIEW_STATUSES.map((value) => (
+      <div role="tablist" aria-label="Cases" className="flex flex-wrap gap-2">
+        {TABS.map((value) => (
           <Button
-            key={value}
+            key={value.label}
             role="tab"
-            aria-selected={value === status}
-            variant={value === status ? 'default' : 'outline'}
+            aria-selected={value === tab}
+            variant={value === tab ? 'default' : 'outline'}
             size="sm"
             onClick={() => {
               go(value, 0)
             }}
           >
-            {value.charAt(0) + value.slice(1).toLowerCase()}
+            {value.label}
           </Button>
         ))}
       </div>
@@ -71,12 +101,12 @@ export function KycQueuePage() {
         ) : queue.isError ? (
           <ErrorAlert error={queue.error} title="Couldn't load the KYC queue" />
         ) : queue.data.items.length === 0 ? (
-          <EmptyState>No {status.toLowerCase()} cases.</EmptyState>
+          <EmptyState>{tab.empty}</EmptyState>
         ) : (
           <>
             <div className="overflow-x-auto">
               <table className={tableClass}>
-                <caption className="sr-only">KYC cases with status {status}</caption>
+                <caption className="sr-only">KYC cases: {tab.label}</caption>
                 <thead className="border-b text-muted-foreground">
                   <tr>
                     <th scope="col" className={thClass}>Case</th>
@@ -101,7 +131,10 @@ export function KycQueuePage() {
                           <StatusBadge value={item.status} />
                           {mine && <span className="text-xs text-muted-foreground">verified by you</span>}
                         </td>
-                        <td className={tdClass}>{item.documents.length}</td>
+                        <td className={tdClass}>{item.missingDocuments.length === 0
+                            ? item.documents.length
+                            : `Missing: ${item.missingDocuments.map((type) => DOCUMENT_LABELS[type]).join(', ')}`}
+                        </td>
                         <td className={tdClass}>{formatDateTime(item.createdAt)}</td>
                         <td className={tdClass}>{formatDateTime(item.updatedAt)}</td>
                         <td className={tdClass}>
@@ -121,7 +154,7 @@ export function KycQueuePage() {
               totalElements={queue.data.totalElements}
               noun="cases"
               onPage={(next) => {
-                go(status, next)
+                go(tab, next)
               }}
             />
           </>

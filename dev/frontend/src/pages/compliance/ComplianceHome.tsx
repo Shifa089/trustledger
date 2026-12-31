@@ -25,7 +25,9 @@ function count(query: UseQueryResult<{ totalElements: number }>) {
 export function ComplianceHome() {
   const kyc = useQuery({
     queryKey: ['compliance', 'home', 'kyc'],
-    queryFn: () => coreApi.get<ItemPage<unknown>>('/compliance/kyc-cases', { query: { status: 'SUBMITTED', size: 1 } }),
+    queryFn: () => coreApi.get<ItemPage<unknown>>('/compliance/kyc-cases', {
+        query: { status: 'SUBMITTED', documents: 'COMPLETE', size: 1 },
+      }),
   })
   const verified = useQuery({
     queryKey: ['compliance', 'home', 'kyc-verified'],
@@ -49,7 +51,7 @@ export function ComplianceHome() {
         {
           to: '/compliance/kyc',
           label: 'KYC to verify',
-          description: 'Submitted full-KYC cases waiting for the maker step.',
+          description: 'Full-KYC cases with all documents, waiting for the maker step.',
           value: count(kyc),
           testId: 'kyc-submitted',
         },

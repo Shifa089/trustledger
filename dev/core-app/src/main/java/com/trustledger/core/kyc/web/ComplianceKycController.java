@@ -1,9 +1,11 @@
 package com.trustledger.core.kyc.web;
 
 import com.trustledger.core.kyc.application.DocumentLinkView;
+import com.trustledger.core.kyc.application.DocumentsFilter;
 import com.trustledger.core.kyc.application.KycQueuePage;
 import com.trustledger.core.kyc.application.KycReviewCaseView;
 import com.trustledger.core.kyc.application.KycReviewService;
+import com.trustledger.core.kyc.application.RevealedIdentityView;
 import com.trustledger.core.kyc.domain.KycCase;
 import com.trustledger.core.kyc.domain.KycStatus;
 import com.trustledger.core.shared.audit.AuditDetails;
@@ -55,9 +57,10 @@ public class ComplianceKycController {
 
     @GetMapping(path = "/compliance/kyc-cases", version = "1")
     KycQueuePage queue(@RequestParam(defaultValue = "SUBMITTED") KycStatus status,
+            @RequestParam(required = false) DocumentsFilter documents,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(required = false) Integer size) { // bounds: trustledger.paging, checked in the service
-        return review.queue(status, page, size);
+        return review.queue(status, documents, page, size);
     }
 
     @GetMapping(path = "/compliance/kyc-cases/{id}", version = "1")
@@ -82,6 +85,16 @@ public class ComplianceKycController {
     public KycReviewCaseView reject(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
             @Valid @RequestBody RejectRequest request) {
         return review.reject(id, callers.userId(jwt), request.reason());
+    }
+
+    /**
+     * Name, date of birth and PAN in clear. A POST, not a GET: it writes an audit row every time and must never be
+     * cached, prefetched or bookmarked. Audited in the service's transaction, not by {@code @Audited}, whose row is
+     * written after the call and may fail without the caller knowing (ADR 0008).
+     */
+    @PostMapping(path = "/compliance/kyc-cases/{id}/reveal", version = "1")
+    public ResponseEntity<RevealedIdentityView> reveal(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(review.reveal(id, callers.userId(jwt)));
     }
 
     /** The link is a bearer credential for 5 minutes: never cache the response. */

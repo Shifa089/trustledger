@@ -27,6 +27,7 @@ export const FRIENDLY_MESSAGES = {
   UNAUTHENTICATED: 'Your session has ended. Please sign in again.',
   ACCESS_DENIED: "You don't have permission to do that.",
   KYC_REQUIRED: 'Complete your KYC before using this feature.',
+  CONSENT_REQUIRED: 'Accept the terms of use and the privacy policy first.',
   NOT_FOUND: "We couldn't find that. It may not exist or you may not have access to it.",
   REQUEST_IN_PROGRESS: 'This request is already being processed. Please wait a moment.',
   MAKER_CHECKER_VIOLATION: 'A different officer must approve a case you verified (maker-checker).',

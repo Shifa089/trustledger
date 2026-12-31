@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.trustledger.core.ApiMockMvc;
+import com.trustledger.core.TestConsents;
 import com.trustledger.core.TestcontainersConfiguration;
 import com.trustledger.core.ledger.AccountCodes;
 import com.trustledger.core.ledger.LedgerApi;
@@ -68,7 +69,7 @@ class PerfSeederIT {
 
     @BeforeEach
     void setUp() {
-        seeder = new PerfSeeder(jdbc, transactions, clock);
+        seeder = new PerfSeeder(jdbc, transactions, clock, TestConsents.SEED);
         mvc = ApiMockMvc.create(context);
     }
 

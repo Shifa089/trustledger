@@ -33,6 +33,18 @@ export function useRecordConsent() {
   })
 }
 
+/** POST /me/consents with both required policies at once: the server refuses one without the other (FR-ID-3). */
+export function useAcceptPolicies() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (consents: readonly ConsentDecision[]) =>
+      coreApi.post<ConsentOverview>('/me/consents', { consents }),
+    onSuccess: (overview) => {
+      queryClient.setQueryData(privacyKeys.consents, overview)
+    },
+  })
+}
+
 /** GET /me/data-requests, re-read every few seconds while any request is still PENDING. */
 export function useDataRequests(pollMs: number = DATA_REQUEST_POLL_MS) {
   return useQuery({

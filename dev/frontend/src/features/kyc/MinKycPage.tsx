@@ -1,12 +1,18 @@
 import { Link, Navigate, useNavigate } from 'react-router'
 import { useKycOverview } from '@/api/kyc'
+import { useConsents } from '@/api/privacy'
 import { ErrorAlert } from '@/components/ErrorAlert'
+import { ConsentStep } from './ConsentStep'
 import { DemoDataNotice } from './DemoDataNotice'
 import { MinKycForm } from './MinKycForm'
 
-/** /customer/kyc/min. Someone already at MIN or FULL goes back to the status page. */
+/**
+ * /customer/kyc/min: first the consents (FR-ID-3), then the details. Someone already at MIN or FULL goes back to the
+ * status page.
+ */
 export function MinKycPage() {
   const overview = useKycOverview()
+  const consents = useConsents()
   const navigate = useNavigate()
 
   if (overview.isSuccess && overview.data.currentLevel !== 'NONE') {
@@ -25,11 +31,18 @@ export function MinKycPage() {
       </div>
       <DemoDataNotice />
       {overview.isError && <ErrorAlert error={overview.error} title="Couldn't load your KYC status" />}
-      <MinKycForm
-        onDone={() => {
-          void navigate('/customer', { state: { justOnboarded: true } })
-        }}
-      />
+      {consents.isPending && <p className="text-sm text-muted-foreground">Loading your consents…</p>}
+      {consents.isError && <ErrorAlert error={consents.error} title="Couldn't load your consents" />}
+      {consents.isSuccess &&
+        (consents.data.requiredGiven ? (
+          <MinKycForm
+            onDone={() => {
+              void navigate('/customer', { state: { justOnboarded: true } })
+            }}
+          />
+        ) : (
+          <ConsentStep overview={consents.data} />
+        ))}
     </div>
   )
 }

@@ -150,7 +150,7 @@ Authorization: Bearer {{customer1_token}}
 GET {{api}}/actuator/health
 
 ### customer1: minimum KYC (fake test data) -> 201 {level MIN, status APPROVED, maskedPan XXXXX1234X}
-# Run once; a second run -> 409 KYC_ALREADY_SUBMITTED.
+# Run once; a second run -> 409 KYC_ALREADY_SUBMITTED. Needs the consents above first, else 403 CONSENT_REQUIRED.
 POST {{api}}/api/v1/kyc/min
 Authorization: Bearer {{customer1_token}}
 Content-Type: application/json

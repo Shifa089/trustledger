@@ -66,6 +66,114 @@ class ComplianceKycIT {
         kyc = new KycFlows(mvc);
     }
 
+    // ---- identity details (WP3, C4) ----
+
+    @Test
+    void theCaseShowsMaskedDetailsAndARevealShowsThemOnceAndIsAudited() throws Exception {
+        UUID caseId = kyc.readyCase(ApiMockMvc.newSubject());
+        String officerA = ApiMockMvc.newSubject();
+
+        String masked = mvc.perform(get("/api/v1/compliance/kyc-cases/{id}", caseId).with(officer(officerA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.identity.pan").value("XXXXX1234X"))
+                .andExpect(jsonPath("$.identity.fullName").value("K*** F*** P***"))
+                .andExpect(jsonPath("$.identity.dateOfBirth").value("****"))
+                .andExpect(jsonPath("$.missingDocuments").isEmpty())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(masked).doesNotContain("ABCPE1234F", "Kyc Full Person", "1990-06-01");
+        assertThat(reveals(caseId)).isZero();
+
+        kyc.decide(officerA, caseId, "reveal")
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.fullName").value("Kyc Full Person"))
+                .andExpect(jsonPath("$.dateOfBirth").value("1990-06-01"))
+                .andExpect(jsonPath("$.pan").value("ABCPE1234F"));
+
+        Map<String, Object> row = jdbc.queryForMap("select actor_id, actor_role, before::text as before, "
+                + "after::text as after from audit.audit_events where entity_id = ? and action = "
+                + "'KYC_IDENTITY_REVEALED'", caseId);
+        assertThat(row.get("actor_id")).isEqualTo(userId(officerA));
+        assertThat(row.get("actor_role")).isEqualTo("COMPLIANCE_OFFICER");
+        assertThat(row.get("before") + "" + row.get("after")).doesNotContain("ABCPE1234F", "Kyc", "1990");
+
+        kyc.decide(officerA, caseId, "reveal").andExpect(status().isOk());
+        assertThat(reveals(caseId)).as("every reveal has its own row").isEqualTo(2);
+    }
+
+    @Test
+    void aDecidedCaseRevealsNothing() throws Exception {
+        UUID caseId = kyc.readyCase(ApiMockMvc.newSubject());
+        String officerA = ApiMockMvc.newSubject();
+        kyc.reject(officerA, caseId, "Unreadable").andExpect(status().isOk());
+
+        kyc.decide(officerA, caseId, "reveal")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_STATE_TRANSITION"));
+        assertThat(reveals(caseId)).isZero();
+    }
+
+    /** Fail closed: when the audit row can't be written, the officer gets an error and no personal data. */
+    @Test
+    void withoutAnAuditRowNothingIsRevealed() throws Exception {
+        UUID caseId = kyc.readyCase(ApiMockMvc.newSubject());
+        jdbc.execute("alter table audit.audit_events add constraint tmp_no_reveal "
+                + "check (action <> 'KYC_IDENTITY_REVEALED') not valid");
+        try {
+            var response = kyc.decide(ApiMockMvc.newSubject(), caseId, "reveal").andReturn().getResponse();
+            assertThat(response.getStatus()).isGreaterThanOrEqualTo(400);
+            assertThat(response.getContentAsString()).doesNotContain("ABCPE1234F", "Kyc Full Person", "1990-06-01");
+        } finally {
+            jdbc.execute("alter table audit.audit_events drop constraint tmp_no_reveal");
+        }
+        assertThat(reveals(caseId)).isZero();
+    }
+
+    private int reveals(UUID caseId) {
+        return jdbc.queryForObject("select count(*) from audit.audit_events where entity_id = ? and action = "
+                + "'KYC_IDENTITY_REVEALED'", Integer.class, caseId);
+    }
+
+    // ---- the documents filter (WP3, C7) ----
+
+    @Test
+    void aCaseMovesFromWaitingToCompleteWithItsLastRequiredDocument() throws Exception {
+        String customer = ApiMockMvc.newSubject();
+        UUID caseId = kyc.fullCase(customer);
+        assertThat(inQueue("WAITING", caseId)).isTrue();
+        assertThat(inQueue("COMPLETE", caseId)).isFalse();
+
+        kyc.uploadOk(customer, caseId, "PAN_CARD", PNG);
+        kyc.uploadOk(customer, caseId, "PAN_CARD", PNG); // the same type twice is still one of two
+        kyc.uploadOk(customer, caseId, "PHOTO", PNG); // not a required type
+        assertThat(inQueue("WAITING", caseId)).isTrue();
+
+        kyc.uploadOk(customer, caseId, "ADDRESS_PROOF", PDF);
+        assertThat(inQueue("WAITING", caseId)).isFalse();
+        assertThat(inQueue("COMPLETE", caseId)).isTrue();
+
+        mvc.perform(get("/api/v1/compliance/kyc-cases").param("documents", "SOME")
+                .with(officer(ApiMockMvc.newSubject()))).andExpect(status().isBadRequest());
+    }
+
+    /** Walks every page: other tests' cases share the queue. */
+    private boolean inQueue(String documents, UUID caseId) throws Exception {
+        String officer = ApiMockMvc.newSubject();
+        for (int page = 0;; page++) {
+            String body = mvc.perform(get("/api/v1/compliance/kyc-cases").param("status", "SUBMITTED")
+                            .param("documents", documents).param("size", "100").param("page", "" + page)
+                            .with(officer(officer)))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            if (body.contains(caseId.toString())) {
+                return true;
+            }
+            int pages = JsonPath.read(body, "$.totalPages");
+            if (page + 1 >= pages) {
+                return false;
+            }
+        }
+    }
+
     // ---- maker-checker ----
 
     @Test

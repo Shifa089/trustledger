@@ -8,7 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.trustledger.core.ApiMockMvc;
+import com.trustledger.core.TestConsents;
 import com.trustledger.core.TestcontainersConfiguration;
+import com.trustledger.core.identity.IdentityApi;
 import com.trustledger.core.ledger.AccountCodes;
 import com.trustledger.core.ledger.LedgerApi;
 import com.trustledger.core.shared.Money;
@@ -59,12 +61,15 @@ class DemoSeederIT {
     @Autowired
     WebApplicationContext context;
 
+    @Autowired
+    IdentityApi identity;
+
     DemoSeeder seeder;
     MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        seeder = new DemoSeeder(jdbc, transactions, clock);
+        seeder = new DemoSeeder(jdbc, transactions, clock, TestConsents.SEED);
         mvc = ApiMockMvc.create(context);
         seeder.seed(BALANCES);
     }
@@ -84,6 +89,18 @@ class DemoSeederIT {
             assertThat(jdbc.queryForObject("""
                     SELECT count(*) FROM ledger.journal_entries WHERE reference_type = ? AND reference_id = ?""",
                     Long.class, DemoSeedIds.REFERENCE_TYPE, DemoSeedIds.wallet(n))).isEqualTo(1);
+        }
+    }
+
+    /** FR-ID-3: a demo customer has accepted the current policies, once, however often the seed runs. */
+    @Test
+    void bothCustomersHaveAcceptedTheCurrentPoliciesExactlyOnce() {
+        seeder.seed(BALANCES);
+
+        for (int n = 1; n <= DemoSeedIds.CUSTOMERS; n++) {
+            assertThat(identity.hasRequiredConsents(DemoSeedIds.user(n))).isTrue();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM identity.consents WHERE user_id = ?", Long.class,
+                    DemoSeedIds.user(n))).isEqualTo(2);
         }
     }
 

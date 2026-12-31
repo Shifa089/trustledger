@@ -9,24 +9,26 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.trustledger.core.kyc.KycIdentityRevealed;
 import com.trustledger.core.kyc.KycLevel;
 import com.trustledger.core.kyc.KycLevelUpgraded;
 import com.trustledger.core.kyc.domain.DocumentFormat;
-import com.trustledger.core.kyc.domain.DocumentStorage;
 import com.trustledger.core.kyc.domain.DocumentStorage.PresignedLink;
+import com.trustledger.core.kyc.domain.DocumentStorage;
 import com.trustledger.core.kyc.domain.DocumentType;
 import com.trustledger.core.kyc.domain.KycCase;
 import com.trustledger.core.kyc.domain.KycCaseRepository;
 import com.trustledger.core.kyc.domain.KycDocument;
 import com.trustledger.core.kyc.domain.KycDocumentRepository;
 import com.trustledger.core.kyc.domain.KycStatus;
-import com.trustledger.core.shared.paging.PagingProperties;
 import com.trustledger.core.shared.ErrorCode;
 import com.trustledger.core.shared.TrustLedgerException;
+import com.trustledger.core.shared.paging.PagingProperties;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -166,15 +168,69 @@ class KycReviewServiceTest {
 
     @Test
     void queueRejectsAPageSizeAboveTheCap() {
-        assertThatThrownBy(() -> service.queue(KycStatus.SUBMITTED, 0, 101))
+        assertThatThrownBy(() -> service.queue(KycStatus.SUBMITTED, null, 0, 101))
                 .isInstanceOfSatisfying(TrustLedgerException.class,
                         e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.VALIDATION_FAILED));
     }
 
     @Test
     void reviewViewToStringMasksTheAddress() {
-        KycReviewCaseView view = KycReviewCaseView.of(kycCase, List.of());
+        KycReviewCaseView view = KycReviewCaseView.of(kycCase, null, List.of(), List.of());
         assertThat(view.toString()).doesNotContain("Test Street");
+    }
+
+    // ---- reveal (WP3, C4) ----
+
+    private void withMinCase() {
+        when(cases.findFirstByUserIdAndLevelAndStatus(CUSTOMER, KycLevel.MIN, KycStatus.APPROVED))
+                .thenReturn(Optional.of(KycCase.submitMin(CUSTOMER, "Test Customer", "ABCPE1234F", "h".repeat(64),
+                        LocalDate.of(1995, 4, 15), NOW)));
+        when(cases.findById(CASE_ID)).thenReturn(Optional.of(kycCase));
+    }
+
+    @Test
+    void theReviewShowsTheIdentityMaskedAndTheMissingDocuments() {
+        withMinCase();
+        withDocuments(DocumentType.PAN_CARD);
+
+        KycReviewCaseView view = service.detail(CASE_ID);
+
+        assertThat(view.identity()).isEqualTo(new MaskedIdentityView("T*** C***", "****", "XXXXX1234X"));
+        assertThat(view.missingDocuments()).containsExactly(DocumentType.ADDRESS_PROOF);
+    }
+
+    @Test
+    void revealReturnsTheClearValuesAndPublishesTheAuditEvent() {
+        withMinCase();
+
+        RevealedIdentityView revealed = service.reveal(CASE_ID, OFFICER_A);
+
+        assertThat(revealed).isEqualTo(new RevealedIdentityView("Test Customer", LocalDate.of(1995, 4, 15),
+                "ABCPE1234F"));
+        assertThat(revealed.toString()).doesNotContain("Test", "1995", "ABCPE");
+        verify(events).publishEvent(new KycIdentityRevealed(CASE_ID, CUSTOMER));
+    }
+
+    @Test
+    void aDecidedCaseRevealsNothing() {
+        withMinCase();
+        service.reject(CASE_ID, OFFICER_A, "Unreadable");
+
+        assertThatThrownBy(() -> service.reveal(CASE_ID, OFFICER_A))
+                .isInstanceOfSatisfying(TrustLedgerException.class,
+                        e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_STATE_TRANSITION));
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void aCustomerWithoutStoredDetailsIsShownAsNoneAndCannotBeRevealed() {
+        when(cases.findById(CASE_ID)).thenReturn(Optional.of(kycCase));
+
+        assertThat(service.detail(CASE_ID).identity()).isNull();
+        assertThatThrownBy(() -> service.reveal(CASE_ID, OFFICER_A))
+                .isInstanceOfSatisfying(TrustLedgerException.class,
+                        e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.NOT_FOUND));
+        verifyNoInteractions(events);
     }
 
     private void withDocuments(DocumentType... types) {

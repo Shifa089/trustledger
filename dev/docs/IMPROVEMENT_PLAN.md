@@ -336,6 +336,8 @@ and branch for each.
 
 ### WP1: GitHub front page
 
+*Done 2026-12-31, except the live link, video and screenshots (placeholders) and the GitHub description.*
+
 **Do**
 - Replace the root README with a short one (about 80 lines): pitch, live link, video, 3 or 4 screenshots, one diagram,
   five highlights with links to the proof, how to run. All links start with `dev/`. Full details stay in
@@ -356,6 +358,8 @@ Don't invent numbers.
 ```
 
 ### WP2: Make the audit claim true
+
+*Done 2026-12-31. It used AML migration V6, so WP8 takes the next free number.*
 
 **Do**
 - Add actions: `TRANSFER_HELD`, `CONSENT_RECORDED`, `KYC_SUBMITTED`, `KYC_DOCUMENT_UPLOADED`, `DATA_EXPORT_REQUESTED`,
@@ -382,6 +386,8 @@ verification over the new events, and an audit-coverage test over all state-chan
 ```
 
 ### WP3: Consent, KYC review and error detail
+
+*Done 2026-12-31.*
 
 **Do**
 - Refuse `POST /kyc/min` with a new `CONSENT_REQUIRED` error until the current TERMS and PRIVACY versions are accepted.

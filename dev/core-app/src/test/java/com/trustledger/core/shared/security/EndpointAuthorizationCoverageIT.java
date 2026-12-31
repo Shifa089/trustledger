@@ -86,6 +86,7 @@ class EndpointAuthorizationCoverageIT {
             Map.entry("POST /api/v1/compliance/kyc-cases/{id}/verify", OFFICER),
             Map.entry("POST /api/v1/compliance/kyc-cases/{id}/approve", OFFICER),
             Map.entry("POST /api/v1/compliance/kyc-cases/{id}/reject", OFFICER),
+            Map.entry("POST /api/v1/compliance/kyc-cases/{id}/reveal", OFFICER),
             Map.entry("GET /api/v1/compliance/kyc-cases/{id}/documents/{docId}", OFFICER),
             // wallet and reporting
             Map.entry("GET /api/v1/wallets/me", CUSTOMER),

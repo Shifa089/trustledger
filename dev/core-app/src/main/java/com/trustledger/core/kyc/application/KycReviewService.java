@@ -1,9 +1,10 @@
 package com.trustledger.core.kyc.application;
 
+import com.trustledger.core.kyc.KycIdentityRevealed;
 import com.trustledger.core.kyc.KycLevel;
 import com.trustledger.core.kyc.KycLevelUpgraded;
-import com.trustledger.core.kyc.domain.DocumentStorage;
 import com.trustledger.core.kyc.domain.DocumentStorage.PresignedLink;
+import com.trustledger.core.kyc.domain.DocumentStorage;
 import com.trustledger.core.kyc.domain.DocumentType;
 import com.trustledger.core.kyc.domain.KycCase;
 import com.trustledger.core.kyc.domain.KycCaseRepository;
@@ -14,9 +15,9 @@ import com.trustledger.core.shared.ErrorCode;
 import com.trustledger.core.shared.TrustLedgerException;
 import com.trustledger.core.shared.paging.PagingProperties;
 import java.time.Clock;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -62,17 +63,29 @@ public class KycReviewService {
         this.paging = paging;
     }
 
-    /** FULL cases in one status, oldest first (first in, first reviewed). A missing size uses the default. */
+    /**
+     * FULL cases in one status, oldest first (first in, first reviewed). A missing size uses the default.
+     *
+     * @param filter only cases with (or still without) every required document; {@code null} for all
+     */
     @Transactional(readOnly = true)
-    public KycQueuePage queue(KycStatus status, int page, Integer requestedSize) {
+    public KycQueuePage queue(KycStatus status, DocumentsFilter filter, int page, Integer requestedSize) {
         int size = paging.checkedSize(page, requestedSize);
-        Page<KycCase> result = cases.findByLevelAndStatus(KycLevel.FULL, status,
-                PageRequest.of(page, size, Sort.by("createdAt").ascending().and(Sort.by("id"))));
+        PageRequest pageable = PageRequest.of(page, size, Sort.by("createdAt").ascending().and(Sort.by("id")));
+        Set<DocumentType> required = properties.requiredTypeSet();
+        Page<KycCase> result = switch (filter) {
+            case null -> cases.findByLevelAndStatus(KycLevel.FULL, status, pageable);
+            case COMPLETE -> cases.findWithAllDocuments(KycLevel.FULL, status, required, required.size(), pageable);
+            case WAITING -> cases.findMissingDocuments(KycLevel.FULL, status, required, required.size(), pageable);
+        };
         List<UUID> ids = result.getContent().stream().map(KycCase::getId).toList();
         Map<UUID, List<KycDocument>> byCase = ids.isEmpty() ? Map.of()
                 : documents.findByCaseIdIn(ids).stream().collect(Collectors.groupingBy(KycDocument::getCaseId));
         List<KycQueueItem> items = result.getContent().stream()
-                .map(c -> KycQueueItem.of(c, byCase.getOrDefault(c.getId(), List.of())))
+                .map(c -> {
+                    List<KycDocument> uploaded = byCase.getOrDefault(c.getId(), List.of());
+                    return KycQueueItem.of(c, uploaded, missing(uploaded));
+                })
                 .toList();
         return new KycQueuePage(items, page, size, result.getTotalElements(), result.getTotalPages());
     }
@@ -118,6 +131,25 @@ public class KycReviewService {
     }
 
     /**
+     * The customer's name, date of birth and PAN in clear, so the officer can compare them with the documents. Only
+     * while the case waits for a decision: afterwards nobody needs them. The audit row is written in this transaction
+     * ({@link KycIdentityRevealed}): if it can't be written, nothing is returned. The values are never logged.
+     */
+    @Transactional
+    public RevealedIdentityView reveal(UUID caseId, UUID officerId) {
+        KycCase kycCase = cases.findById(caseId).orElseThrow(KycReviewService::notFound);
+        if (kycCase.getStatus() != KycStatus.SUBMITTED && kycCase.getStatus() != KycStatus.VERIFIED) {
+            throw new TrustLedgerException(ErrorCode.INVALID_STATE_TRANSITION,
+                    "Identity details can be revealed only while the case is under review.");
+        }
+        KycCase minCase = identityCase(kycCase.getUserId()).orElseThrow(() -> new TrustLedgerException(
+                ErrorCode.NOT_FOUND, "No identity details are stored for this customer."));
+        events.publishEvent(new KycIdentityRevealed(caseId, kycCase.getUserId()));
+        log.info("Identity details of KYC case {} revealed to officer {}", caseId, officerId);
+        return RevealedIdentityView.of(minCase);
+    }
+
+    /**
      * A presigned download link, valid for {@code view-link-ttl} (5 minutes). Signing is a local computation,
      * no call to S3. Every access is logged with the officer; it becomes an audit event in M10.
      */
@@ -132,12 +164,24 @@ public class KycReviewService {
     }
 
     private void requireDocuments(KycCase kycCase) {
-        Set<DocumentType> missing = properties.requiredTypeSet();
-        documents.findByCaseIdOrderByCreatedAtAsc(kycCase.getId()).forEach(d -> missing.remove(d.getType()));
+        List<DocumentType> missing = missing(documents.findByCaseIdOrderByCreatedAtAsc(kycCase.getId()));
         if (!missing.isEmpty()) {
             throw new TrustLedgerException(ErrorCode.KYC_DOCUMENTS_MISSING,
-                    "Required documents missing: " + EnumSet.copyOf(missing) + ".");
+                    "Required documents missing: " + missing + ".");
         }
+    }
+
+    /** The required document types not uploaded yet, in enum order. */
+    private List<DocumentType> missing(List<KycDocument> uploaded) {
+        Set<DocumentType> missing = properties.requiredTypeSet();
+        uploaded.forEach(d -> missing.remove(d.getType()));
+        return List.copyOf(missing);
+    }
+
+    /** The approved MIN case with identity details; seeded demo users have a case without them. */
+    private Optional<KycCase> identityCase(UUID userId) {
+        return cases.findFirstByUserIdAndLevelAndStatus(userId, KycLevel.MIN, KycStatus.APPROVED)
+                .filter(c -> c.getPan() != null);
     }
 
     private KycCase lock(UUID caseId) {
@@ -145,7 +189,9 @@ public class KycReviewService {
     }
 
     private KycReviewCaseView view(KycCase kycCase) {
-        return KycReviewCaseView.of(kycCase, documents.findByCaseIdOrderByCreatedAtAsc(kycCase.getId()));
+        List<KycDocument> uploaded = documents.findByCaseIdOrderByCreatedAtAsc(kycCase.getId());
+        return KycReviewCaseView.of(kycCase,
+                identityCase(kycCase.getUserId()).map(MaskedIdentityView::of).orElse(null), uploaded, missing(uploaded));
     }
 
     private static TrustLedgerException notFound() {

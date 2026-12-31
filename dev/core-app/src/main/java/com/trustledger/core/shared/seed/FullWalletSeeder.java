@@ -6,7 +6,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Writes one FULL-tier test wallet straight into the tables (M13 perf data, M16 demo data): a user without personal
- * data, approved MIN and FULL KYC cases, a FULL, ACTIVE wallet with an opening balance, its {@code WALLET:<id>} ledger
+ * data, consent to the current TERMS and PRIVACY versions, approved MIN and FULL KYC cases, a FULL, ACTIVE wallet with an opening balance, its {@code WALLET:<id>} ledger
  * account and an opening journal entry (debit {@code PLATFORM:GATEWAY_CLEARING}, credit the wallet), so the cached
  * balance equals the ledger-derived balance and reconciliation finds no drift.
  * <p>
@@ -22,9 +22,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class FullWalletSeeder {
 
     private final JdbcTemplate jdbc;
+    private final SeedConsentVersions consents;
 
-    public FullWalletSeeder(JdbcTemplate jdbc) {
+    public FullWalletSeeder(JdbcTemplate jdbc, SeedConsentVersions consents) {
         this.jdbc = jdbc;
+        this.consents = consents;
     }
 
     /** @return true if this call created the wallet, false if it already existed */
@@ -39,6 +41,7 @@ public class FullWalletSeeder {
         // The subject may have been provisioned before (someone logged in first): use that row.
         UUID userId = jdbc.queryForObject("SELECT id FROM identity.users WHERE keycloak_subject = ?", UUID.class,
                 seed.subject());
+        acceptPolicies(userId, now);
 
         jdbc.update("""
                 INSERT INTO kyc.kyc_cases (id, user_id, level, status, created_at, updated_at, version)
@@ -77,5 +80,16 @@ public class FullWalletSeeder {
                 VALUES (?, ?, ?, 'CREDIT', ?, 2, ?)""",
                 seed.creditLine(), seed.entry(), seed.account(), balanceMinor, now);
         return true;
+    }
+
+    /** One row per required policy, unless the user already accepted that version (a new version adds new rows). */
+    private void acceptPolicies(UUID userId, Timestamp now) {
+        consents.policyVersions().forEach((purpose, version) -> jdbc.update("""
+                INSERT INTO identity.consents (id, user_id, purpose, policy_version, granted, captured_at, created_at)
+                SELECT gen_random_uuid(), u.id, ?, ?, true, ?, ? FROM identity.users u
+                 WHERE u.id = ? AND u.status = 'ACTIVE'
+                   AND NOT EXISTS (SELECT 1 FROM identity.consents c
+                                    WHERE c.user_id = u.id AND c.purpose = ? AND c.policy_version = ? AND c.granted)""",
+                purpose, version, now, now, userId, purpose, version));
     }
 }

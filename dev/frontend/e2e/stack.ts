@@ -81,6 +81,13 @@ export interface Customer {
   kycCaseId: string
 }
 
+/** The consent step before minimum KYC (FR-ID-3). */
+export async function acceptPolicies(page: Page) {
+  await page.getByRole('checkbox', { name: 'I accept the terms of use' }).check()
+  await page.getByRole('checkbox', { name: 'I accept the privacy policy' }).check()
+  await page.getByRole('button', { name: 'Accept and continue' }).click()
+}
+
 /**
  * Registers a brand-new fake customer, completes minimum KYC, then submits full KYC with three fake documents.
  * Returns the SUBMITTED case's ID, read from the POST /kyc/full response.
@@ -105,6 +112,7 @@ export async function newCustomerWithSubmittedKyc(browser: Browser): Promise<Cus
 
   // Minimum KYC (fake data).
   await page.goto('/customer/kyc/min')
+  await acceptPolicies(page)
   await page.getByLabel('Full name').fill('Demo Staff')
   await page.getByLabel('Date of birth').fill('1994-06-15')
   await page.getByLabel('Mobile number').fill(`9${digits(9)}`)

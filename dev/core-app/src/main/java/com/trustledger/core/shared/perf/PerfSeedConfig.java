@@ -1,5 +1,6 @@
 package com.trustledger.core.shared.perf;
 
+import com.trustledger.core.shared.seed.SeedConsentVersions;
 import java.time.Clock;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -15,12 +16,13 @@ import org.springframework.transaction.PlatformTransactionManager;
  */
 @Configuration(proxyBeanMethods = false)
 @Profile("perf")
-@EnableConfigurationProperties(PerfSeedProperties.class)
+@EnableConfigurationProperties({PerfSeedProperties.class, SeedConsentVersions.class})
 class PerfSeedConfig {
 
     @Bean
-    PerfSeeder perfSeeder(JdbcTemplate jdbc, PlatformTransactionManager transactions, Clock clock) {
-        return new PerfSeeder(jdbc, transactions, clock);
+    PerfSeeder perfSeeder(JdbcTemplate jdbc, PlatformTransactionManager transactions, Clock clock,
+            SeedConsentVersions consents) {
+        return new PerfSeeder(jdbc, transactions, clock, consents);
     }
 
     @Bean

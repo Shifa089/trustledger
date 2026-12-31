@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.trustledger.core.ApiMockMvc;
+import com.trustledger.core.TestConsents;
 import com.trustledger.core.TestcontainersConfiguration;
 import com.trustledger.core.identity.IdentityApi;
 import com.trustledger.core.identity.UserView;
@@ -19,7 +20,9 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -58,6 +61,7 @@ class MinKycIT {
     IdentityApi identityApi;
 
     MockMvc mvc;
+    final Set<String> consented = ConcurrentHashMap.newKeySet();
 
     @BeforeEach
     void setUp() {
@@ -95,6 +99,41 @@ class MinKycIT {
 
         // The verified mobile is now on the user, found through the blind index.
         assertThat(identityApi.findByPhone(phone)).get().extracting(UserView::id).isEqualTo(userId);
+    }
+
+    /** FR-ID-3 (WP3, C3): no consent, no KYC, no wallet. Marketing alone is not enough; TERMS and PRIVACY are. */
+    @Test
+    void withoutConsentIs403AndNothingIsStoredUntilThePoliciesAreAccepted() throws Exception {
+        String subject = ApiMockMvc.newSubject();
+        String phone = randomPhone();
+
+        submitWithoutConsent(subject, NAME, ADULT_DOB.toString(), phone, PAN)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("CONSENT_REQUIRED"));
+        assertNoCase(subject);
+        assertThat(identityApi.findByPhone(phone)).isEmpty();
+        assertThat(jdbc.queryForObject("select count(*) from wallet.wallets where user_id = ?", Integer.class,
+                identityApi.findUserId(subject).orElseThrow())).isZero();
+
+        TestConsents.accept(mvc, subject);
+        submitWithoutConsent(subject, NAME, ADULT_DOB.toString(), phone, PAN).andExpect(status().isCreated());
+    }
+
+    /** A consent to an older text does not count once a new version is published. */
+    @Test
+    void consentToAnOutdatedVersionIsNotEnough() throws Exception {
+        String subject = ApiMockMvc.newSubject();
+        mvc.perform(get("/api/v1/kyc/me").with(customer(subject))).andExpect(status().isOk());
+        UUID userId = identityApi.findUserId(subject).orElseThrow();
+        for (String purpose : List.of("TERMS", "PRIVACY")) {
+            jdbc.update("""
+                    insert into identity.consents (id, user_id, purpose, policy_version, granted, captured_at, created_at)
+                    values (gen_random_uuid(), ?, ?, '2025-01-01', true, now(), now())""", userId, purpose);
+        }
+
+        submitWithoutConsent(subject, NAME, ADULT_DOB.toString(), randomPhone(), PAN)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("CONSENT_REQUIRED"));
     }
 
     @Test
@@ -214,8 +253,9 @@ class MinKycIT {
     void concurrentSubmissionsOfOneUserCreateExactlyOneCase() throws Exception {
         String subject = ApiMockMvc.newSubject();
         String phone = randomPhone();
-        // Provision the user first, so the race is about KYC only.
-        mvc.perform(get("/api/v1/kyc/me").with(customer(subject))).andExpect(status().isOk());
+        // Provision the user and record the consents first, so the race is about KYC only.
+        TestConsents.accept(mvc, subject);
+        consented.add(subject);
         int threads = 8;
         CountDownLatch start = new CountDownLatch(1);
         List<Future<Integer>> results = new ArrayList<>();
@@ -256,7 +296,16 @@ class MinKycIT {
         }
     }
 
+    /** Submits as a customer who accepted the policies (once per customer). */
     private ResultActions submit(String subject, String name, String dob, String mobile, String pan) throws Exception {
+        if (consented.add(subject)) {
+            TestConsents.accept(mvc, subject);
+        }
+        return submitWithoutConsent(subject, name, dob, mobile, pan);
+    }
+
+    private ResultActions submitWithoutConsent(String subject, String name, String dob, String mobile, String pan)
+            throws Exception {
         String json = """
                 {"fullName":"%s","dateOfBirth":"%s","mobile":"%s","pan":"%s"}""".formatted(name, dob, mobile, pan);
         return mvc.perform(post("/api/v1/kyc/min").with(customer(subject))
