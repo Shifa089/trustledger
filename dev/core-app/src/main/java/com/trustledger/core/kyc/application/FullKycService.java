@@ -1,6 +1,7 @@
 package com.trustledger.core.kyc.application;
 
 import com.trustledger.core.kyc.KycLevel;
+import com.trustledger.core.kyc.KycSubmitted;
 import com.trustledger.core.kyc.domain.KycCase;
 import com.trustledger.core.kyc.domain.KycCaseRepository;
 import com.trustledger.core.kyc.domain.KycStatus;
@@ -10,6 +11,7 @@ import java.time.Clock;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,11 +27,14 @@ public class FullKycService {
 
     private final KycCaseRepository cases;
     private final KycDocumentProperties documentProperties;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    public FullKycService(KycCaseRepository cases, KycDocumentProperties documentProperties, Clock clock) {
+    public FullKycService(KycCaseRepository cases, KycDocumentProperties documentProperties,
+            ApplicationEventPublisher events, Clock clock) {
         this.cases = cases;
         this.documentProperties = documentProperties;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -50,6 +55,7 @@ public class FullKycService {
         } catch (DataIntegrityViolationException raceLost) {
             throw alreadySubmitted();
         }
+        events.publishEvent(new KycSubmitted(kycCase.getId(), userId, KycLevel.FULL));
         log.info("Full KYC submitted: case {} for user {}", kycCase.getId(), userId);
         return FullKycCaseView.of(kycCase, documentProperties.requiredTypes());
     }

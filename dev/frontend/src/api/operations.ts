@@ -26,9 +26,15 @@ export function useRunReconciliation() {
   return useMutation({ mutationFn: () => coreApi.post<ReconciliationReport>('/admin/reconciliation/run') })
 }
 
+/** REJECTED: a business rule refused the request. Everything else in the trail happened. */
+export type AuditOutcome = 'SUCCEEDED' | 'REJECTED'
+
 export interface AuditEvent {
   seq: number
+  /** When it happened. */
   occurredAt: string
+  /** When it joined the chain: later than occurredAt for an AML action that arrived over Kafka. */
+  recordedAt: string
   actorId: string | null
   actorRole: string | null
   action: string
@@ -49,6 +55,7 @@ export interface AuditQuery {
   entityId?: string | undefined
   actorId?: string | undefined
   action?: string | undefined
+  outcome?: AuditOutcome | undefined
   from?: string | undefined
   to?: string | undefined
   page: number

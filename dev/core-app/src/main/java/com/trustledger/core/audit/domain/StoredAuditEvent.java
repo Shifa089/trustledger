@@ -7,11 +7,11 @@ import java.util.UUID;
 /**
  * One {@code audit.audit_events} row exactly as read back, before any checks: what the auditor sees and what
  * the verifier recomputes the hash from. {@code before}/{@code after} are the parsed {@code jsonb} values, which
- * after tampering need not even be objects.
+ * after tampering need not even be objects. {@code recordedAt} ({@code created_at}) is not part of the hash.
  */
 public record StoredAuditEvent(long seq, Instant occurredAt, UUID actorId, String actorRole, String action,
         String entityType, UUID entityId, Object before, Object after, String ip, String userAgent,
-        String correlationId, String prevHash, String hash) {
+        String correlationId, String prevHash, String hash, Instant recordedAt) {
 
     /**
      * The hashed content rebuilt from the stored columns alone (ADR 0008).

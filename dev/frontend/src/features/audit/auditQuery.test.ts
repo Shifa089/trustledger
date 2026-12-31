@@ -1,5 +1,6 @@
 import { readAlertFilters } from '../aml/filters'
-import { toAuditQuery } from './auditQuery'
+import { recordedLate, toAuditQuery } from './auditQuery'
+import { auditEvent } from './testEvents'
 
 describe('toAuditQuery', () => {
   it('turns India-time days into the instants the API filters by (to is exclusive)', () => {
@@ -12,6 +13,7 @@ describe('toAuditQuery', () => {
       entityId: undefined,
       actorId: undefined,
       action: 'WALLET_FREEZE',
+      outcome: undefined,
       from: '2026-11-23T18:30:00.000Z',
       to: '2026-11-24T18:30:00.000Z',
       page: 1,
@@ -24,6 +26,18 @@ describe('toAuditQuery', () => {
     expect(problems.entityId).toBe('Enter a full ID (a UUID).')
     expect(problems.from).toBe('"From" must not be after "To".')
     expect(query.entityId).toBeUndefined()
+  })
+})
+
+describe('outcome and recording time', () => {
+  it('passes a known outcome and drops an unknown one', () => {
+    expect(toAuditQuery(new URLSearchParams('outcome=REJECTED')).query.outcome).toBe('REJECTED')
+    expect(toAuditQuery(new URLSearchParams('outcome=MAYBE')).query.outcome).toBeUndefined()
+  })
+
+  it('calls an event late only when it was chained over a minute after it happened', () => {
+    expect(recordedLate(auditEvent({ recordedAt: '2026-11-24T10:00:01Z' }))).toBe(false)
+    expect(recordedLate(auditEvent({ recordedAt: '2026-11-24T11:00:00Z' }))).toBe(true)
   })
 })
 

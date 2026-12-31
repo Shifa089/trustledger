@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import com.trustledger.core.identity.IdentityApi;
 import com.trustledger.core.kyc.KycLevel;
 import com.trustledger.core.kyc.KycLevelUpgraded;
+import com.trustledger.core.kyc.KycSubmitted;
 import com.trustledger.core.kyc.domain.KycCase;
 import com.trustledger.core.kyc.domain.KycCaseRepository;
 import com.trustledger.core.kyc.domain.KycStatus;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /** Branches of minimum KYC that are hard to reach over HTTP: the insert race and the order of steps. */
 class MinKycServiceTest {
@@ -36,6 +38,7 @@ class MinKycServiceTest {
     /** 20:00 UTC on 14 Nov = 01:30 on 15 Nov in India: the age check must use the Indian date. */
     private static final Instant NOW = Instant.parse("2026-11-14T20:00:00Z");
     private static final UUID USER = UUID.randomUUID();
+    private static final UUID CASE = UUID.randomUUID();
 
     private final KycCaseRepository cases = mock(KycCaseRepository.class);
     private final IdentityApi identity = mock(IdentityApi.class);
@@ -48,7 +51,14 @@ class MinKycServiceTest {
         service = new MinKycService(cases, identity, blindIndex, events, new KycProperties(18),
                 Clock.fixed(NOW, ZoneOffset.UTC));
         when(blindIndex.value("pan", "ABCPE1234F")).thenReturn("h".repeat(64));
-        when(cases.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+        when(cases.saveAndFlush(any())).thenAnswer(call -> {
+            // JPA assigns the UUIDv7 on persist; the mock does the same.
+            KycCase stored = call.getArgument(0);
+            if (stored != null) { // null while a test re-stubs this call
+                ReflectionTestUtils.setField(stored, "id", CASE);
+            }
+            return stored;
+        });
     }
 
     private static MinKycCommand command(LocalDate dob) {
@@ -65,6 +75,7 @@ class MinKycServiceTest {
         assertThat(saved.getValue().getPanHash()).isEqualTo("h".repeat(64));
         assertThat(saved.getValue().getCreatedAt()).isEqualTo(NOW);
         verify(identity).recordVerifiedPhone(USER, "9876543210");
+        verify(events).publishEvent(new KycSubmitted(CASE, USER, KycLevel.MIN));
         verify(events).publishEvent(new KycLevelUpgraded(USER, KycLevel.MIN));
         assertThat(view.maskedPan()).isEqualTo("XXXXX1234X");
         assertThat(view.status()).isEqualTo(KycStatus.APPROVED);

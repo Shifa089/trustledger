@@ -33,7 +33,7 @@ class AuditVerificationServiceTest {
                     UUID.randomUUID(), null, null, null, null);
             String hash = AuditHashing.hash(prev, e);
             rows.add(new StoredAuditEvent(i, e.occurredAt(), null, "SYSTEM", e.action(), e.entityType(), e.entityId(),
-                    null, null, null, null, null, prev, hash));
+                    null, null, null, null, null, prev, hash, e.occurredAt()));
             prev = hash;
         }
         return rows;

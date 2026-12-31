@@ -34,7 +34,8 @@ class ChainVerifierTest {
 
     static StoredAuditEvent stored(long seq, AuditEvent e, String prevHash, String hash) {
         return new StoredAuditEvent(seq, e.occurredAt(), e.actorId(), e.actorRole(), e.action(), e.entityType(),
-                e.entityId(), e.before(), e.after(), e.ip(), e.userAgent(), e.correlationId(), prevHash, hash);
+                e.entityId(), e.before(), e.after(), e.ip(), e.userAgent(), e.correlationId(), prevHash, hash,
+                e.occurredAt());
     }
 
     private static ChainVerification verify(List<StoredAuditEvent> rows) {
@@ -45,7 +46,8 @@ class ChainVerifierTest {
 
     private static StoredAuditEvent withAfter(StoredAuditEvent r, Object after) {
         return new StoredAuditEvent(r.seq(), r.occurredAt(), r.actorId(), r.actorRole(), r.action(), r.entityType(),
-                r.entityId(), r.before(), after, r.ip(), r.userAgent(), r.correlationId(), r.prevHash(), r.hash());
+                r.entityId(), r.before(), after, r.ip(), r.userAgent(), r.correlationId(), r.prevHash(), r.hash(),
+                r.recordedAt());
     }
 
     @Test
@@ -93,7 +95,7 @@ class ChainVerifierTest {
         StoredAuditEvent r = rows.get(1); // seq 20 has a user agent
         rows.set(1, new StoredAuditEvent(r.seq(), r.occurredAt(), r.actorId(), r.actorRole(), r.action(),
                 r.entityType(), r.entityId(), r.before(), r.after(), r.ip(), "Spoofed/1.0", r.correlationId(),
-                r.prevHash(), r.hash()));
+                r.prevHash(), r.hash(), r.recordedAt()));
 
         assertThat(verify(rows).brokenSeq()).isEqualTo(20L);
     }
@@ -106,7 +108,7 @@ class ChainVerifierTest {
         rows.set(2, new StoredAuditEvent(edited.seq(), edited.occurredAt(), edited.actorId(), edited.actorRole(),
                 edited.action(), edited.entityType(), edited.entityId(), edited.before(), edited.after(), edited.ip(),
                 edited.userAgent(), edited.correlationId(), edited.prevHash(),
-                AuditHashing.hash(edited.prevHash(), edited.toEvent())));
+                AuditHashing.hash(edited.prevHash(), edited.toEvent()), edited.recordedAt()));
 
         ChainVerification result = verify(rows);
 
@@ -172,7 +174,7 @@ class ChainVerifierTest {
         StoredAuditEvent r = rows.getFirst();
         rows.set(0, new StoredAuditEvent(r.seq(), r.occurredAt(), r.actorId(), null, r.action(), r.entityType(),
                 r.entityId(), r.before(), r.after(), r.ip(), r.userAgent(), r.correlationId(), r.prevHash(),
-                r.hash()));
+                r.hash(), r.recordedAt()));
 
         assertThat(verify(rows).reason()).isEqualTo(BreakReason.UNREADABLE);
     }

@@ -8,6 +8,9 @@ import com.trustledger.aml.cases.domain.Alert;
 import com.trustledger.aml.cases.domain.AlertRepository;
 import com.trustledger.aml.cases.domain.AmlCase;
 import com.trustledger.aml.cases.domain.AmlCaseRepository;
+import com.trustledger.aml.cases.domain.CaseAction;
+import com.trustledger.aml.cases.domain.CaseActionRepository;
+import com.trustledger.aml.cases.domain.CaseActionType;
 import com.trustledger.aml.cases.domain.CaseEvent;
 import com.trustledger.aml.cases.domain.CaseEventRepository;
 import com.trustledger.aml.cases.domain.CaseStatus;
@@ -40,6 +43,9 @@ import org.springframework.transaction.annotation.Transactional;
  * Closing a case as a false positive does <b>not</b> unfreeze the wallet: unfreezing is a separate, deliberate
  * officer action in core-app ({@code /compliance/wallets/{id}/unfreeze}, ADR 0007). Notes are never logged: they may
  * quote personal data.
+ * <p>
+ * Every completed officer action (assign, close, escalate, STR download) also writes a {@link CaseAction} in the same
+ * transaction; it reaches core-app's hash-chained audit trail through the outbox (FR-A-1, ADR 0008).
  */
 @Service
 public class AmlCaseService {
@@ -50,17 +56,19 @@ public class AmlCaseService {
     private final AlertRepository alerts;
     private final FreezeRequestRepository freezeRequests;
     private final CaseEventRepository caseEvents;
+    private final CaseActionRepository caseActions;
     private final TransactionFactRepository facts;
     private final CaseProperties properties;
     private final Clock clock;
 
     public AmlCaseService(AmlCaseRepository cases, AlertRepository alerts, FreezeRequestRepository freezeRequests,
-            CaseEventRepository caseEvents, TransactionFactRepository facts, CaseProperties properties,
-            Clock clock) {
+            CaseEventRepository caseEvents, CaseActionRepository caseActions, TransactionFactRepository facts,
+            CaseProperties properties, Clock clock) {
         this.cases = cases;
         this.alerts = alerts;
         this.freezeRequests = freezeRequests;
         this.caseEvents = caseEvents;
+        this.caseActions = caseActions;
         this.facts = facts;
         this.properties = properties;
         this.clock = clock;
@@ -104,7 +112,9 @@ public class AmlCaseService {
         Objects.requireNonNull(caller, "caller");
         AmlCase amlCase = find(caseId);
         UUID assignee = assigneeId == null ? caller : assigneeId;
-        amlCase.assign(assignee, clock.instant());
+        Instant now = clock.instant();
+        amlCase.assign(assignee, now);
+        recordAction(amlCase, CaseActionType.ASSIGNED, caller, now);
         log.info("AML case assigned case={} assignee={} by={}", caseId, assignee, caller);
         return detail(amlCase);
     }
@@ -115,6 +125,7 @@ public class AmlCaseService {
         Instant now = clock.instant();
         amlCase.closeAsFalsePositive(caller, notes, now);
         recordFinished(amlCase, now);
+        recordAction(amlCase, CaseActionType.CLOSED_FALSE_POSITIVE, caller, now);
         log.info("AML case closed as false positive case={} by={}", caseId, caller);
         return detail(amlCase);
     }
@@ -125,13 +136,17 @@ public class AmlCaseService {
         Instant now = clock.instant();
         amlCase.escalate(caller, notes, now);
         recordFinished(amlCase, now);
+        recordAction(amlCase, CaseActionType.ESCALATED, caller, now);
         log.info("AML case escalated case={} by={}", caseId, caller);
         return detail(amlCase);
     }
 
-    /** The STR CSV; only an ESCALATED case has one (an STR is filed only for an escalation). */
-    @Transactional(readOnly = true)
-    public StrReport strReport(UUID caseId) {
+    /**
+     * The STR CSV; only an ESCALATED case has one (an STR is filed only for an escalation). Not read-only: the download
+     * is an audited action, and the report is not handed out unless its record is stored.
+     */
+    @Transactional
+    public StrReport strReport(UUID caseId, UUID caller) {
         AmlCase amlCase = find(caseId);
         if (amlCase.getStatus() != CaseStatus.ESCALATED) {
             throw new TrustLedgerException(ErrorCode.INVALID_STATE_TRANSITION,
@@ -139,7 +154,8 @@ public class AmlCaseService {
         }
         List<Alert> caseAlerts = alerts.findByCaseIdOrderByCreatedAtAsc(caseId);
         String csv = StrReportCsv.render(amlCase, caseAlerts, factsAround(amlCase, caseAlerts));
-        log.info("STR report exported case={}", caseId);
+        recordAction(amlCase, CaseActionType.STR_DOWNLOADED, caller, clock.instant());
+        log.info("STR report exported case={} by={}", caseId, caller);
         return new StrReport("str-" + caseId + ".csv", csv);
     }
 
@@ -149,6 +165,11 @@ public class AmlCaseService {
      */
     private void recordFinished(AmlCase amlCase, Instant now) {
         caseEvents.save(CaseEvent.of(amlCase, MDC.get("correlationId"), now));
+    }
+
+    /** Who did what, for the audit trail; in this transaction, so an action never commits without its record. */
+    private void recordAction(AmlCase amlCase, CaseActionType action, UUID caller, Instant now) {
+        caseActions.save(CaseAction.of(amlCase, action, caller, MDC.get("correlationId"), now));
     }
 
     private CaseDetail detail(AmlCase amlCase) {

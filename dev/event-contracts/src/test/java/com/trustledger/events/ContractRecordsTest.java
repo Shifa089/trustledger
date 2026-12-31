@@ -157,6 +157,29 @@ class ContractRecordsTest {
     }
 
     @Nested
+    class AmlCaseAction {
+
+        @Test
+        void validEventKeepsItsFields() {
+            var event = new AmlCaseActionV1(EVENT, AT, WALLET_A, REF, "STR_DOWNLOADED", WALLET_B);
+
+            assertThat(event.caseId()).isEqualTo(REF);
+            assertThat(event.action()).isEqualTo("STR_DOWNLOADED");
+            assertThat(event.actorId()).isEqualTo(WALLET_B);
+            assertThat(AmlCaseActionV1.TOPIC).isEqualTo("trustledger.aml.case-action.v1");
+        }
+
+        @Test
+        void rejectsAMissingActorOrBlankAction() {
+            assertThatNullPointerException()
+                    .isThrownBy(() -> new AmlCaseActionV1(EVENT, AT, WALLET_A, REF, "ASSIGNED", null))
+                    .withMessage("actorId");
+            assertThatThrownBy(() -> new AmlCaseActionV1(EVENT, AT, WALLET_A, REF, " ", WALLET_B))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Nested
     class AmlCaseStatusChanged {
 
         @Test

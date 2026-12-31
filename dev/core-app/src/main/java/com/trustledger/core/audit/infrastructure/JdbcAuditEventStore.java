@@ -3,6 +3,7 @@ package com.trustledger.core.audit.infrastructure;
 import com.trustledger.core.audit.domain.AuditEvent;
 import com.trustledger.core.audit.domain.AuditEventFilter;
 import com.trustledger.core.audit.domain.AuditEventStore;
+import com.trustledger.core.audit.domain.AuditOutcome;
 import com.trustledger.core.audit.domain.StoredAuditEvent;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -39,7 +40,7 @@ class JdbcAuditEventStore implements AuditEventStore {
     private static final String SELECT = """
             SELECT seq, occurred_at, actor_id, actor_role, action, entity_type, entity_id,
                    before::text AS before_json, after::text AS after_json, ip, user_agent, correlation_id,
-                   prev_hash, hash
+                   prev_hash, hash, created_at
               FROM audit.audit_events
             """;
 
@@ -144,6 +145,12 @@ class JdbcAuditEventStore implements AuditEventStore {
             conditions.add("action = :action");
             params.put("action", filter.action());
         }
+        if (filter.outcome() == AuditOutcome.REJECTED) {
+            conditions.add("after ->> 'outcome' = 'REJECTED'");
+        } else if (filter.outcome() == AuditOutcome.SUCCEEDED) {
+            // Domain facts carry no outcome: they exist only because the change committed.
+            conditions.add("after ->> 'outcome' IS DISTINCT FROM 'REJECTED'");
+        }
         if (filter.from() != null) {
             conditions.add("occurred_at >= :from");
             params.put("from", Timestamp.from(filter.from()));
@@ -160,7 +167,8 @@ class JdbcAuditEventStore implements AuditEventStore {
                 rs.getObject("actor_id", UUID.class), rs.getString("actor_role"), rs.getString("action"),
                 rs.getString("entity_type"), rs.getObject("entity_id", UUID.class), parse(rs.getString("before_json")),
                 parse(rs.getString("after_json")), rs.getString("ip"), rs.getString("user_agent"),
-                rs.getString("correlation_id"), rs.getString("prev_hash"), rs.getString("hash"));
+                rs.getString("correlation_id"), rs.getString("prev_hash"), rs.getString("hash"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant());
     }
 
     /** Any JSON value (jsonb always holds valid JSON); whether it is a valid audit state is the verifier's call. */

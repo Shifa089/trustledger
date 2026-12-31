@@ -92,6 +92,19 @@ class TransferReviewAuditIT {
     }
 
     @Test
+    void puttingATransferOnHoldIsAuditedWithoutTheNote() {
+        UUID transferId = heldTransfer();
+
+        AuditEvent held = rows.single(transferId, "TRANSFER_HELD").event();
+        assertThat(held.entityType()).isEqualTo("TRANSFER");
+        assertThat(held.before()).isNull();
+        assertThat(held.after()).isEqualTo(Map.of("status", "HELD_FOR_REVIEW", "amount", "50000.00",
+                "currency", "INR", "senderWalletId", sender.walletId().toString(),
+                "receiverWalletId", receiver.walletId().toString()));
+        rows.assertChainIntact();
+    }
+
+    @Test
     void anApprovalIsAuditedNextToTheTransferCompletedFact() throws Exception {
         UUID transferId = heldTransfer();
         String officer = ApiMockMvc.newSubject();

@@ -7,12 +7,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.trustledger.core.ApiMockMvc;
 import com.trustledger.core.TestcontainersConfiguration;
+import com.trustledger.core.identity.ConsentRecorded;
 import com.trustledger.core.identity.application.TokenIdentity;
 import com.trustledger.core.identity.application.UserProvisioningService;
+import com.trustledger.core.kyc.KycDocumentUploaded;
 import com.trustledger.core.kyc.KycLevel;
 import com.trustledger.core.kyc.KycLevelUpgraded;
+import com.trustledger.core.kyc.KycSubmitted;
 import com.trustledger.core.payments.TopupCaptured;
 import com.trustledger.core.payments.TransferCompleted;
+import com.trustledger.core.payments.TransferHeld;
+import com.trustledger.core.privacy.PersonalDataExportRequested;
 import com.trustledger.core.shared.EventMetadata;
 import com.trustledger.core.shared.Money;
 import com.trustledger.core.shared.web.CorrelationIdFilter;
@@ -206,6 +211,49 @@ class AuditTrailIT {
         assertThat(completed.event().after()).containsEntry("amount", "250.00")
                 .containsEntry("senderWalletId", sender.toString())
                 .containsEntry("receiverWalletId", receiver.toString());
+    }
+
+    @Test
+    void consentAndDataExportRequestsAreAuditedAsTheCustomer() throws Exception {
+        String subject = ApiMockMvc.newSubject();
+        UUID userId = user(subject);
+
+        mvc.perform(post("/api/v1/me/consents").with(ApiMockMvc.customer(subject))
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"consents":[{"purpose":"TERMS","policyVersion":"2026-11-01","granted":true},
+                                     {"purpose":"PRIVACY","policyVersion":"2026-11-01","granted":true}]}"""))
+                .andExpect(status().isCreated());
+        String body = mvc.perform(post("/api/v1/me/data-export").with(ApiMockMvc.customer(subject)))
+                .andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString();
+        UUID requestId = UUID.fromString(com.jayway.jsonpath.JsonPath.read(body, "$.id"));
+
+        AuditRows.Row consent = rows.single(userId, "CONSENT_RECORDED");
+        assertThat(consent.event().actorId()).isEqualTo(userId);
+        assertThat(consent.event().actorRole()).isEqualTo("CUSTOMER");
+        assertThat(consent.event().after().toString()).contains("TERMS", "PRIVACY", "2026-11-01");
+        AuditRows.Row export = rows.single(requestId, "DATA_EXPORT_REQUESTED");
+        assertThat(export.event().actorId()).isEqualTo(userId);
+        assertThat(export.event().after()).isEqualTo(Map.of("userId", userId.toString()));
+        rows.assertChainIntact();
+    }
+
+    /** Every new event, like the old ones, is written in the publishing transaction and vanishes with it. */
+    @Test
+    void aRolledBackTransactionLeavesNoRowForAnyOfTheCustomerActions() {
+        UUID id = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+
+        tx.executeWithoutResult(status -> {
+            events.publishEvent(new TransferHeld(id, other, UUID.randomUUID(), Money.of(5_000_000, Money.INR)));
+            events.publishEvent(new ConsentRecorded(id,
+                    java.util.List.of(new ConsentRecorded.Decision("TERMS", "2026-11-01", true))));
+            events.publishEvent(new KycSubmitted(id, other, KycLevel.FULL));
+            events.publishEvent(new KycDocumentUploaded(id, other, "PAN_CARD"));
+            events.publishEvent(new PersonalDataExportRequested(id, other));
+            status.setRollbackOnly();
+        });
+
+        assertThat(rows.forEntity(id)).isEmpty();
     }
 
     /** Atomic with the business change: a rolled-back transaction leaves no audit row behind. */

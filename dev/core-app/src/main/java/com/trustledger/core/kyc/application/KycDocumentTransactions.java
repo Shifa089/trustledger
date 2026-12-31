@@ -1,5 +1,6 @@
 package com.trustledger.core.kyc.application;
 
+import com.trustledger.core.kyc.KycDocumentUploaded;
 import com.trustledger.core.kyc.domain.DocumentFormat;
 import com.trustledger.core.kyc.domain.DocumentType;
 import com.trustledger.core.kyc.domain.KycCase;
@@ -10,6 +11,7 @@ import com.trustledger.core.shared.ErrorCode;
 import com.trustledger.core.shared.TrustLedgerException;
 import java.time.Clock;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,13 +26,15 @@ class KycDocumentTransactions {
     private final KycCaseRepository cases;
     private final KycDocumentRepository documents;
     private final KycDocumentProperties properties;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     KycDocumentTransactions(KycCaseRepository cases, KycDocumentRepository documents,
-            KycDocumentProperties properties, Clock clock) {
+            KycDocumentProperties properties, ApplicationEventPublisher events, Clock clock) {
         this.cases = cases;
         this.documents = documents;
         this.properties = properties;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -49,8 +53,10 @@ class KycDocumentTransactions {
             long sizeBytes, String sha256) {
         KycCase kycCase = owned(cases.lockById(caseId).orElse(null), userId);
         requireAccepts(kycCase);
-        return documents.saveAndFlush(
+        KycDocument document = documents.saveAndFlush(
                 KycDocument.record(caseId, type, s3Key, format, sizeBytes, sha256, userId, clock.instant()));
+        events.publishEvent(new KycDocumentUploaded(document.getId(), caseId, type.name()));
+        return document;
     }
 
     private void requireAccepts(KycCase kycCase) {

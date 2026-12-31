@@ -245,12 +245,14 @@ One PostgreSQL database with one schema per module (`identity`, `kyc`, `wallet`,
 | `payments.topups` | `id`, `wallet_id`, `amount_minor`, `gateway_order_id`, `gateway_payment_id`, `status` (CREATED, PENDING, CAPTURED, PARKED, FAILED, EXPIRED), `journal_entry_id`, `version` | `gateway_order_id` unique; payment ID and journal entry exactly when CAPTURED or PARKED. PARKED: paid, but the wallet couldn't take it at capture time (over a limit, frozen or closed), so the money went to suspense (ADR 0006). A captured payment also settles a FAILED or EXPIRED top-up (late capture); partial index on `created_at WHERE status = 'PENDING'` for the reconciler |
 | `payments.webhook_events` | `id`, `gateway_event_id`, `event_type`, `payload` (jsonb, personal fields removed), `signature_valid`, `received_at`, `processed_at` | `gateway_event_id` unique **among accepted rows** (partial index `WHERE signature_valid`), so a forged delivery stored as invalid can't block the genuine event; every delivery is stored; `processed_at` only on accepted rows |
 | `payments.idempotency_keys` | `user_id`, `idem_key`, `request_hash`, `status` (IN\_PROGRESS, COMPLETED), `response_status`, `response_body` (jsonb), `expires_at` | Primary key (`user_id`, `idem_key`); kept 24 hours; index on `expires_at` for the hourly cleanup job; a response is stored only for 2xx, any other outcome deletes the key |
-| `audit.audit_events` | `seq` (bigserial), `occurred_at`, `actor_id`, `actor_role`, `action`, `entity_type`, `entity_id`, `before`/`after` (jsonb, masked), `ip`, `correlation_id`, `prev_hash`, `hash` | Append-only; `hash` = SHA-256 of `prev_hash` + the event's canonical JSON |
+| `audit.audit_events` | `seq` (bigserial), `occurred_at`, `actor_id`, `actor_role`, `action`, `entity_type`, `entity_id`, `before`/`after` (jsonb, masked), `ip`, `correlation_id`, `prev_hash`, `hash`, `created_at` | Append-only; `hash` = SHA-256 of `prev_hash` + the event's canonical JSON. `occurred_at` = when it happened, `created_at` = when it was chained (later for AML actions, ADR 0008) |
+| `audit.processed_events` | `event_id` (primary key), `topic`, `processed_at` | AML case actions already in the trail: a redelivered event adds no second row (ADR 0008) |
 | `privacy.data_requests` | `id`, `user_id`, `type` (EXPORT, ERASURE), `status`, `result_s3_key` | - |
 | `shared.event_publication` | Spring Modulith's registry layout: `id`, `listener_id`, `event_type`, `serialized_event`, `publication_date`, `completion_date`, `status`, `completion_attempts`, `last_resubmission_date` | The outbox (ADR 0005): events stored in the same transaction, then sent to Kafka. Created by Flyway (V16), not by Modulith's schema initialisation |
 | `aml.transaction_facts` | `id`, `event_id`, `wallet_id`, `counterparty_wallet_id`, `direction` (OUT, IN), `source` (TRANSFER, TOPUP), `reference_id` (transfer or top-up ID), `amount_minor`, `currency`, `occurred_at` | (`event_id`, `direction`) unique: a transfer gives an OUT fact for the sender and an IN fact for the receiver; a top-up is IN without counterparty; append-only (trigger); index on (`wallet_id`, `occurred_at`) for rule windows |
 | `aml.alerts`, `aml.cases` | Alert: `rule_code`, `severity`, `details`, `case_id`. Case: `wallet_id`, `status`, `assigned_to`, `resolution`, `ai_summary` | One open case per wallet (partial unique index on `wallet_id` while OPEN or INVESTIGATING); `resolution` set iff CLOSED\_FALSE\_POSITIVE or ESCALATED; an alert references its case (same schema) |
 | `aml.processed_events` | `event_id` (primary key), `topic`, `processed_at` | Idempotent consumer: inserted with `ON CONFLICT DO NOTHING` in the same transaction as the facts; an event already present is skipped (ADR 0007) |
+| `aml.case_actions` | `id`, `case_id`, `wallet_id`, `action` (ASSIGNED, CLOSED\_FALSE\_POSITIVE, ESCALATED, STR\_DOWNLOADED), `actor_id`, `occurred_at`, `published_at` | Outbox: one row per officer action, in the action's transaction, sent to core-app's audit trail (ADR 0008). Never notes |
 
 **Database-level safety nets (Flyway migrations)**
 
@@ -315,7 +317,7 @@ All endpoints sit under `/api/v1` (path versioning configured with Spring Framew
 | POST | `/webhooks/razorpay` | Public | HMAC signature verified; no JWT |
 | POST | `/admin/reconciliation/run` | ADMIN | Runs the job now |
 | GET | `/admin/ledger/accounts/{code}/balance` | ADMIN, AUDITOR | Ledger-derived balance |
-| GET | `/audit/events` | AUDITOR | Filters: entity, actor, date range |
+| GET | `/audit/events` | AUDITOR | Filters: entity, actor, action, outcome (SUCCEEDED, REJECTED), date range |
 | GET | `/audit/verify` | AUDITOR | Walks the hash chain and reports the first broken link |
 | POST | `/me/data-export` | CUSTOMER | Async; result as presigned URL |
 | POST | `/me/erasure-request` | CUSTOMER | Anonymises personal data, keeps financial records |

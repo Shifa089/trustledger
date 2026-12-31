@@ -163,6 +163,28 @@ class AuditApiIT {
     }
 
     @Test
+    void theOutcomeFilterSeparatesRefusedRequestsFromEverythingElse() throws Exception {
+        String officer = ApiMockMvc.newSubject();
+        UUID walletId = frozenWallet(officer);
+        mvc.perform(post("/api/v1/compliance/wallets/{id}/freeze", walletId)
+                        .with(ApiMockMvc.token(officer, "officer@example.test", "Test Officer", "COMPLIANCE_OFFICER"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Again\"}"))
+                .andExpect(status().is4xxClientError());
+
+        mvc.perform(asAuditor(get(EVENTS).param("entityId", walletId.toString()).param("outcome", "REJECTED")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].action").value("WALLET_FREEZE"))
+                .andExpect(jsonPath("$.items[0].after.errorCode").exists())
+                .andExpect(jsonPath("$.items[0].recordedAt").exists());
+        // Facts have no outcome field, but they exist only because the change committed.
+        mvc.perform(asAuditor(get(EVENTS).param("entityId", walletId.toString()).param("outcome", "SUCCEEDED")))
+                .andExpect(jsonPath("$.items[*].action").value(org.hamcrest.Matchers.contains(
+                        "WALLET_FREEZE", "WALLET_FROZEN", "WALLET_CREATED")));
+        mvc.perform(asAuditor(get(EVENTS).param("outcome", "MAYBE"))).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void badFiltersAre400() throws Exception {
         mvc.perform(asAuditor(get(EVENTS).param("entityType", "wallet")))
                 .andExpect(status().isBadRequest())

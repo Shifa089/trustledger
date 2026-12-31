@@ -24,9 +24,10 @@ class AuditQueryServiceTest {
 
     @Test
     void pagesAreReadWithOffsetAndCounted() {
-        AuditEventFilter filter = new AuditEventFilter("WALLET", null, null, null, null, null);
+        AuditEventFilter filter = new AuditEventFilter("WALLET", null, null, null, null, null, null);
         StoredAuditEvent row = new StoredAuditEvent(7, Instant.EPOCH, null, "SYSTEM", "WALLET_CREATED", "WALLET",
-                UUID.randomUUID(), null, Map.of("status", "ACTIVE"), null, null, "c", "0".repeat(64), "a".repeat(64));
+                UUID.randomUUID(), null, Map.of("status", "ACTIVE"), null, null, "c", "0".repeat(64), "a".repeat(64),
+                Instant.EPOCH);
         when(store.count(filter)).thenReturn(41L);
         when(store.search(filter, 40, 20)).thenReturn(List.of(row));
 

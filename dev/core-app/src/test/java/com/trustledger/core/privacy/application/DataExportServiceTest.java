@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.trustledger.core.privacy.PersonalDataExportRequested;
 import com.trustledger.core.privacy.domain.DataRequest;
 import com.trustledger.core.privacy.domain.DataRequestRepository;
 import com.trustledger.core.privacy.domain.DataRequestStatus;
@@ -47,6 +48,7 @@ class DataExportServiceTest {
         assertThat(view.completedAt()).isNull();
         assertThat(view.download()).isNull();
         verify(events).publishEvent(new DataExportRequested(REQUEST, USER));
+        verify(events).publishEvent(new PersonalDataExportRequested(REQUEST, USER));
     }
 
     @Test

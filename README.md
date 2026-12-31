@@ -49,8 +49,8 @@ One modular monolith plus one service that has a reason to be separate: an AML o
 2. **Retries are safe.** The same `Idempotency-Key` returns the first response; the same key with other details is
    refused. Events leave through a transactional outbox, and consumers ignore duplicates.
    [ADR 0005](dev/docs/adr/0005-outbox-with-spring-modulith.md)
-3. **Tampering is detectable.** Money movements, wallet changes and officer decisions in core-app are written to a
-   SHA-256 hash chain that an auditor can verify.
+3. **Tampering is detectable.** Every state-changing action, in both services, is written to a SHA-256 hash chain
+   that an auditor can verify. A test fails when a new endpoint is not covered.
    [ADR 0008](dev/docs/adr/0008-hash-chained-audit.md)
 4. **Personal data stays private.** PAN, date of birth, phone and address are encrypted per field and masked in
    responses and logs; customers can export or erase their data.

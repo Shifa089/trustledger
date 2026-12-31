@@ -10,16 +10,17 @@ import java.util.regex.Pattern;
  * Filters of {@code GET /audit/events} (SPEC §5: entity, actor, date range). Every field is optional; the given
  * ones are combined with AND.
  *
+ * @param outcome REJECTED for refused requests only; SUCCEEDED for everything else, domain facts included
  * @param from first {@code occurred_at} included
  * @param to   first {@code occurred_at} no longer included (half-open, so consecutive ranges don't overlap)
  * @throws TrustLedgerException {@code VALIDATION_FAILED} for a malformed code or {@code from} not before {@code to}
  */
-public record AuditEventFilter(String entityType, UUID entityId, UUID actorId, String action, Instant from,
-        Instant to) {
+public record AuditEventFilter(String entityType, UUID entityId, UUID actorId, String action,
+        AuditOutcome outcome, Instant from, Instant to) {
 
     private static final Pattern CODE = Pattern.compile("[A-Z_]{1,64}");
 
-    public static final AuditEventFilter NONE = new AuditEventFilter(null, null, null, null, null, null);
+    public static final AuditEventFilter NONE = new AuditEventFilter(null, null, null, null, null, null, null);
 
     public AuditEventFilter {
         if (entityType != null && !CODE.matcher(entityType).matches()) {

@@ -2,6 +2,7 @@ package com.trustledger.core.payments.application;
 
 import com.trustledger.core.ledger.LedgerApi;
 import com.trustledger.core.payments.TransferCompleted;
+import com.trustledger.core.payments.TransferHeld;
 import com.trustledger.core.payments.domain.Transfer;
 import com.trustledger.core.payments.domain.TransferRepository;
 import com.trustledger.core.payments.domain.TransferStatus;
@@ -74,7 +75,7 @@ public class HeldTransferService {
 
     /**
      * Step 5 of the transfer flow: reserve the amount on the sender's wallet and park the transfer as
-     * HELD_FOR_REVIEW. No posting, no event. Runs only inside the caller's transaction, after the caller has
+     * HELD_FOR_REVIEW. No posting; publishes {@link TransferHeld} for the audit trail. Runs only inside the caller's transaction, after the caller has
      * locked the sender and done every check ({@code MANDATORY}).
      */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -83,6 +84,8 @@ public class HeldTransferService {
         wallets.hold(transfer.getSenderWalletId(), transfer.amount());
         transfer.holdForReview(now);
         Transfer held = transfers.save(transfer);
+        events.publishEvent(new TransferHeld(held.getId(), held.getSenderWalletId(), held.getReceiverWalletId(),
+                held.amount()));
         log.info("Transfer {} held for review", held.getId());
         return TransferResult.of(held);
     }

@@ -23,21 +23,21 @@ class AuditEventFilterTest {
     void everyFilterIsOptional() {
         assertThat(AuditEventFilter.NONE.entityType()).isNull();
         assertThatCode(() -> new AuditEventFilter("KYC_CASE", UUID.randomUUID(), UUID.randomUUID(),
-                "KYC_CASE_VERIFY", T, T.plusSeconds(1))).doesNotThrowAnyException();
+                "KYC_CASE_VERIFY", AuditOutcome.REJECTED, T, T.plusSeconds(1))).doesNotThrowAnyException();
     }
 
     @Test
     void codesMustBeUpperCase() {
-        refused(() -> new AuditEventFilter("wallet", null, null, null, null, null));
-        refused(() -> new AuditEventFilter(null, null, null, "WALLET_FREEZE'; --", null, null));
-        refused(() -> new AuditEventFilter("X".repeat(65), null, null, null, null, null));
+        refused(() -> new AuditEventFilter("wallet", null, null, null, null, null, null));
+        refused(() -> new AuditEventFilter(null, null, null, "WALLET_FREEZE'; --", null, null, null));
+        refused(() -> new AuditEventFilter("X".repeat(65), null, null, null, null, null, null));
     }
 
     @Test
     void fromMustBeBeforeTo() {
-        refused(() -> new AuditEventFilter(null, null, null, null, T, T));
-        refused(() -> new AuditEventFilter(null, null, null, null, T.plusSeconds(1), T));
-        assertThatCode(() -> new AuditEventFilter(null, null, null, null, T, null)).doesNotThrowAnyException();
-        assertThatCode(() -> new AuditEventFilter(null, null, null, null, null, T)).doesNotThrowAnyException();
+        refused(() -> new AuditEventFilter(null, null, null, null, null, T, T));
+        refused(() -> new AuditEventFilter(null, null, null, null, null, T.plusSeconds(1), T));
+        assertThatCode(() -> new AuditEventFilter(null, null, null, null, null, T, null)).doesNotThrowAnyException();
+        assertThatCode(() -> new AuditEventFilter(null, null, null, null, null, null, T)).doesNotThrowAnyException();
     }
 }

@@ -86,6 +86,41 @@ class KycAuditedActionsIT {
         return String.join("\n", texts);
     }
 
+    /** The customer's own steps, over HTTP: submitted data and files never show up in the trail. */
+    @Test
+    void submissionsAndUploadsAreAuditedAsTheCustomerWithoutPersonalData() throws Exception {
+        String subject = ApiMockMvc.newSubject();
+        UUID caseId = kyc.fullCase(subject);
+        UUID documentId = kyc.uploadOk(subject, caseId, "PAN_CARD", KycFlows.PNG);
+        UUID customer = userId(subject);
+
+        AuditEvent submitted = rows.single(caseId, "KYC_SUBMITTED").event();
+        assertThat(submitted.actorId()).isEqualTo(customer);
+        assertThat(submitted.actorRole()).isEqualTo("CUSTOMER");
+        assertThat(submitted.after()).isEqualTo(Map.of("userId", customer.toString(), "level", "FULL"));
+        AuditEvent uploaded = rows.single(documentId, "KYC_DOCUMENT_UPLOADED").event();
+        assertThat(uploaded.actorId()).isEqualTo(customer);
+        assertThat(uploaded.after()).isEqualTo(Map.of("caseId", caseId.toString(), "documentType", "PAN_CARD"));
+        assertThat(jdbc.queryForObject("select count(*) from audit.audit_events where action = 'KYC_SUBMITTED' "
+                + "and after ->> 'userId' = ? and after ->> 'level' = 'MIN'", Integer.class, customer.toString()))
+                .isEqualTo(1);
+        assertThat(trailText(caseId) + trailText(documentId) + trailText(customer))
+                .doesNotContain("ABCPE1234F", "Kyc Full Person", "1990", "Indiranagar");
+        rows.assertChainIntact();
+    }
+
+    @Test
+    void aRefusedUploadLeavesNoUploadRow() throws Exception {
+        String subject = ApiMockMvc.newSubject();
+        UUID caseId = kyc.fullCase(subject);
+
+        kyc.upload(subject, caseId, "PAN_CARD", KycFlows.EXE, "application/pdf")
+                .andExpect(status().is4xxClientError());
+
+        assertThat(jdbc.queryForObject("select count(*) from audit.audit_events where action = "
+                + "'KYC_DOCUMENT_UPLOADED' and after ->> 'caseId' = ?", Integer.class, caseId.toString())).isZero();
+    }
+
     @Test
     void verifyAndApproveAreAuditedWithWhoWhereAndTheStateChange() throws Exception {
         String officerA = ApiMockMvc.newSubject();

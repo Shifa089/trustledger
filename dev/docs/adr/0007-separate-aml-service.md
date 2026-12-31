@@ -124,7 +124,8 @@ Every other step is a 409 `INVALID_STATE_TRANSITION`; a lost race on the same ca
 - Closing a false positive **does not unfreeze** the wallet. Unfreezing stays a separate, deliberate officer action in
   core-app (`/compliance/wallets/{id}/unfreeze`), with its own reason and audit trail: two systems, two decisions.
 - `assigneeId` is not checked against Keycloak: this service has no user directory. Acceptable while every caller is
-  a compliance officer; revisit with M10's audit trail.
+  a compliance officer. Since WP2 every officer action on a case also reaches core-app's audit trail as
+  `AmlCaseActionV1` (ADR 0008, WP2 addendum).
 
 ### STR export
 

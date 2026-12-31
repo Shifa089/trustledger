@@ -3,6 +3,7 @@ package com.trustledger.core.kyc.application;
 import com.trustledger.core.identity.IdentityApi;
 import com.trustledger.core.kyc.KycLevel;
 import com.trustledger.core.kyc.KycLevelUpgraded;
+import com.trustledger.core.kyc.KycSubmitted;
 import com.trustledger.core.kyc.domain.AgePolicy;
 import com.trustledger.core.kyc.domain.KycCase;
 import com.trustledger.core.kyc.domain.KycCaseRepository;
@@ -85,6 +86,7 @@ public class MinKycService {
         // Same transaction: if the number belongs to someone else, the case insert above is rolled back.
         identity.recordVerifiedPhone(command.userId(), command.mobile());
 
+        events.publishEvent(new KycSubmitted(kycCase.getId(), command.userId(), KycLevel.MIN));
         events.publishEvent(new KycLevelUpgraded(command.userId(), KycLevel.MIN));
         log.info("Minimum KYC approved: case {} for user {}", kycCase.getId(), command.userId());
         return KycCaseView.of(kycCase);

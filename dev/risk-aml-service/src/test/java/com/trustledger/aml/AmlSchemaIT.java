@@ -31,7 +31,7 @@ class AmlSchemaIT {
         assertThat(jdbc.sql("""
                 SELECT table_name FROM information_schema.tables WHERE table_schema = 'aml' ORDER BY table_name
                 """).query(String.class).list())
-                .contains("alerts", "cases", "processed_events", "transaction_facts");
+                .contains("alerts", "case_actions", "cases", "processed_events", "transaction_facts");
     }
 
     @Test

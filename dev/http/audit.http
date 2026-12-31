@@ -30,6 +30,10 @@ Authorization: Bearer {{auditor1_token}}
 GET {{api}}/api/v1/audit/events?action=WALLET_FREEZE&from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z
 Authorization: Bearer {{auditor1_token}}
 
+### auditor1: only refused requests (outcome=REJECTED); SUCCEEDED gives everything else
+GET {{api}}/api/v1/audit/events?outcome=REJECTED
+Authorization: Bearer {{auditor1_token}}
+
 ### auditor1: everything about one entity (entityType + entityId), e.g. a wallet or a transfer
 GET {{api}}/api/v1/audit/events?entityId={{audit_entity_id}}
 Authorization: Bearer {{auditor1_token}}
