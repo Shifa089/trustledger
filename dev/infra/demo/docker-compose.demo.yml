@@ -1,0 +1,264 @@
+# Live demo on one EC2 instance (Day 33 F5, ADR 0024). Not for local development: use infra/docker-compose.yml.
+#
+# Run it through compose.sh next to this file, which adds the secrets file and the image tag:
+#   sudo /opt/trustledger/current/infra/demo/compose.sh ps
+# Interpolated values come from /opt/trustledger/.env (template: demo.env.example). ${VAR:?} makes a missing value
+# fail at once instead of starting a half-configured stack. Each service gets only the values it needs; no
+# env_file, so the Razorpay keys never reach Postgres or Keycloak.
+#
+# Only Caddy is reachable from the internet (80/443). Mailpit's UI is published on the instance's loopback only
+# (reach it with an SSM port-forwarding session, README). Postgres, Redis, Kafka, Keycloak and both apps have no
+# published ports at all.
+#
+# Memory (t4g.large, 8 GB): the limits below add up to about 5.4 GB, leaving the rest for the OS, Docker and the page
+# cache. Each JVM sizes its heap from its container limit (-XX:MaxRAMPercentage), so a limit change is enough.
+#   core-app 1536M | risk-aml-service 768M | keycloak 1024M | kafka 768M | postgres 768M | redis 160M
+#   caddy 192M | mailpit 128M
+
+name: trustledger-demo
+
+x-logging: &logging
+  # Docker's default json-file log never rotates and would fill the disk over weeks.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-java-options: &java-options "-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -Duser.timezone=UTC"
+
+services:
+  postgres:
+    image: postgres:17
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "effective_cache_size=384MB", "-c", "max_connections=60"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      # Read by postgres/10-keycloak-db.sh on the first start (empty volume only).
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    mem_limit: 768m
+    memswap_limit: 768m
+    logging: *logging
+    restart: unless-stopped
+
+  redis:
+    image: redis:8-alpine
+    # Rate-limit buckets, the idempotency fast path and reference-data caches: PostgreSQL stays the authority, so
+    # evicting under memory pressure is safe (the app falls back or fails open).
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\" --maxmemory 96mb --maxmemory-policy allkeys-lru"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 160m
+    memswap_limit: 160m
+    logging: *logging
+    restart: unless-stopped
+
+  # Single-node KRaft, one listener for the other containers (no host listener on the demo).
+  kafka:
+    image: apache/kafka:4.4.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: INTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xms384m -Xmx384m"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 30s
+    mem_limit: 768m
+    memswap_limit: 768m
+    logging: *logging
+    restart: unless-stopped
+
+  # Production mode ("start", not start-dev) with its own database. Served under /auth by Caddy; KC_HOSTNAME fixes
+  # the public issuer https://<domain>/auth/realms/demo whatever host a request arrives on. The realm file is
+  # imported only when the realm doesn't exist yet: on the first start and after every nightly reset.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+      KC_DB_POOL_MAX_SIZE: 10
+      KC_HOSTNAME: https://${DEMO_DOMAIN:?}/auth
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?}
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=70 -XX:InitialRAMPercentage=25"
+      # Placeholders in keycloak/realm-demo.json.
+      TRUSTLEDGER_DEMO_DOMAIN: ${DEMO_DOMAIN:?}
+      TRUSTLEDGER_DEMO_USER_PASSWORD: ${TRUSTLEDGER_DEMO_USER_PASSWORD:?}
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      # No curl/wget in the image: plain HTTP over bash /dev/tcp to the management port (it inherits /auth).
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /auth/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    mem_limit: 1024m
+    memswap_limit: 1024m
+    logging: *logging
+    restart: unless-stopped
+
+  # SMTP for notification e-mails, inside the Docker network only. The UI is on the instance's loopback (README).
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    ports:
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 128m
+    memswap_limit: 128m
+    logging: *logging
+    restart: unless-stopped
+
+  # Spring profile "demo" only (never "local"): JSON logs, no public Swagger, no checkout test page, no CORS (the
+  # browser calls the same origin through Caddy), and the demo seed (customer1/customer2 FULL wallets).
+  core-app:
+    image: ${TRUSTLEDGER_IMAGE_PREFIX:-ghcr.io/shifa089}/trustledger-core-app:${TRUSTLEDGER_TAG:?set by compose.sh}
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      # Behind Caddy: X-Forwarded-For/Proto from the Docker network (a trusted private range) give the real client.
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      JAVA_TOOL_OPTIONS: *java-options
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      # Tokens carry the public issuer; the keys are read over the Docker network (same pattern as the local compose).
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://${DEMO_DOMAIN:?}/auth/realms/demo
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/demo/protocol/openid-connect/certs
+      TRUSTLEDGER_CRYPTO_KEY: ${TRUSTLEDGER_CRYPTO_KEY:?}
+      TRUSTLEDGER_CRYPTO_INDEX_KEY: ${TRUSTLEDGER_CRYPTO_INDEX_KEY:?}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:?}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:?}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:?}
+      # Real S3 (ADR 0011): no endpoint override and no keys; the SDK takes the EC2 instance role's temporary
+      # credentials from the instance metadata service (IMDSv2, hop limit 2 so a container can reach it).
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      TRUSTLEDGER_KYC_BUCKET: ${TRUSTLEDGER_KYC_BUCKET:?}
+      TRUSTLEDGER_PRIVACY_BUCKET: ${TRUSTLEDGER_PRIVACY_BUCKET:?}
+      TRUSTLEDGER_SMTP_HOST: mailpit
+      TRUSTLEDGER_SMTP_PORT: 1025
+      # The demo broker doesn't auto-create topics.
+      TRUSTLEDGER_EVENTS_TOPICS_CREATE: "true"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      mailpit: { condition: service_healthy }
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    logging: *logging
+    restart: unless-stopped
+
+  risk-aml-service:
+    image: ${TRUSTLEDGER_IMAGE_PREFIX:-ghcr.io/shifa089}/trustledger-risk-aml-service:${TRUSTLEDGER_TAG:?set by compose.sh}
+    environment:
+      SPRING_PROFILES_ACTIVE: demo
+      # Behind Caddy: X-Forwarded-For/Proto from the Docker network (a trusted private range) give the real client.
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      JAVA_TOOL_OPTIONS: *java-options
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:?}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: https://${DEMO_DOMAIN:?}/auth/realms/demo
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/auth/realms/demo/protocol/openid-connect/certs
+      TRUSTLEDGER_AML_KAFKA_TOPICS_CREATE: "true"
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    mem_limit: 768m
+    memswap_limit: 768m
+    logging: *logging
+    restart: unless-stopped
+
+  # The web image is Caddy with the frontend build in /srv (frontend/Dockerfile). This Caddyfile (mounted, so a
+  # routing change needs no image build) serves it and is the only entry point: HTTPS, routing, security headers.
+  caddy:
+    image: ${TRUSTLEDGER_IMAGE_PREFIX:-ghcr.io/shifa089}/trustledger-web:${TRUSTLEDGER_TAG:?set by compose.sh}
+    environment:
+      DEMO_DOMAIN: ${DEMO_DOMAIN:?}
+      ACME_EMAIL: ${ACME_EMAIL:?}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    # The image runs Caddy as uid 10001; this lets a non-root process bind 80/443 inside its own network namespace.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and the ACME account. Never deleted by reset-demo.sh: a new certificate on every reset would
+      # run into Let's Encrypt's rate limits.
+      - caddy-data:/data
+      - caddy-config:/config
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 192m
+    memswap_limit: 192m
+    logging: *logging
+    restart: unless-stopped
+
+# Fixed names, so scripts/reset-demo.sh and the README can name them.
+volumes:
+  postgres-data:
+    name: trustledger-demo-postgres
+  redis-data:
+    name: trustledger-demo-redis
+  kafka-data:
+    name: trustledger-demo-kafka
+  caddy-data:
+    name: trustledger-demo-caddy-data
+  caddy-config:
+    name: trustledger-demo-caddy-config

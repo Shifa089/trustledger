@@ -15,6 +15,8 @@ Full spec: docs/SPEC.md. Read the relevant section before every task.
 - Run AML service: ./mvnw -pl risk-aml-service spring-boot:run -Dspring-boot.run.profiles=local
 - Run both images instead (ADR 0022): docker compose -f infra/docker-compose.yml --profile apps up -d --build
 - Smoke test a running stack: scripts/smoke.sh
+- Live demo on AWS (ADR 0024): infra/demo/README.md (one EC2 instance, deployed by CI through SSM; nightly
+  scripts/reset-demo.sh). Never run commands on the server for the user.
 - Web app: cd frontend && npm ci && npm run dev (see Frontend)
 
 ## Stack

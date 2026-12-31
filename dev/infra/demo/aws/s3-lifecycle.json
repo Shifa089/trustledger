@@ -1,0 +1,11 @@
+{
+  "Rules": [
+    {
+      "ID": "demo-data-expires-after-one-day",
+      "Status": "Enabled",
+      "Filter": {},
+      "Expiration": { "Days": 1 },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+    }
+  ]
+}

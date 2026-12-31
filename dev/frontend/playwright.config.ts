@@ -2,7 +2,8 @@ import { defineConfig, devices } from '@playwright/test'
 
 /**
  * CI and `npm run e2e`: the built app under `vite preview` on 4173, no backend. Public pages and the redirect to
- * Keycloak. The real-login specs (tagged @stack) run with playwright.stack.config.ts instead.
+ * Keycloak. The real-login specs (tagged @stack) run with playwright.stack.config.ts, the live-site ones (@live)
+ * with playwright.live.config.ts.
  */
 export default defineConfig({
   testDir: './e2e',
@@ -10,7 +11,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  grepInvert: /@stack/,
+  grepInvert: /@stack|@live/,
   use: {
     baseURL: 'http://localhost:4173',
     trace: 'retain-on-failure',

@@ -45,7 +45,7 @@ Option 1.
 - **Dependencies:**
   - `spring-boot-starter-opentelemetry`: version managed by Boot.
   - `io.opentelemetry.instrumentation:opentelemetry-logback-appender-1.0:2.28.1-alpha`: the instrumentation release
-    built against `opentelemetry-api` 1.62.0, the version Boot 4.1.2 manages. Newer appenders need a newer API than
+    built against `opentelemetry-api` 1.62.0, the version Boot 4.1.2 to 4.1.4 manage. Newer appenders need a newer API than
     Boot provides. The version is in the parent POM's `dependencyManagement`.
   - `io.opentelemetry:opentelemetry-sdk-testing`, test scope, managed by Boot: in-memory span and log exporters for
     assertions.

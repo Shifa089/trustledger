@@ -1,0 +1,14 @@
+# Build context of frontend/Dockerfile: the source and the lockfile only. Above all no .env.local (VITE_* values for
+# the image come from build arguments) and no node_modules from the host (npm ci installs Linux packages).
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+*.tsbuildinfo
+.env
+.env.*
+Dockerfile
+.dockerignore

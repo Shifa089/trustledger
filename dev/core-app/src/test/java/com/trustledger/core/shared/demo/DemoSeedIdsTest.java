@@ -32,6 +32,8 @@ import tools.jackson.databind.json.JsonMapper;
 class DemoSeedIdsTest {
 
     private static final Path REALM_FILE = Path.of("..", "infra", "keycloak", "realm-trustledger.json");
+    /** The live demo realm (Day 33, infra/demo): the same seed runs there, so the same IDs are needed. */
+    private static final Path DEMO_REALM_FILE = Path.of("..", "infra", "demo", "keycloak", "realm-demo.json");
     private static final Path DEMO_YAML = Path.of("src", "main", "resources", "application-demo.yml");
 
     @Test
@@ -66,14 +68,21 @@ class DemoSeedIdsTest {
     }
 
     @Test
-    void realmFileGivesTheDemoCustomersTheSeededKeycloakIds() throws IOException {
-        JsonNode realm = JsonMapper.builder().build().readTree(Files.readString(REALM_FILE));
+    void realmFilesGiveTheDemoCustomersTheSeededKeycloakIds() throws IOException {
+        for (Path file : new Path[] {REALM_FILE, DEMO_REALM_FILE}) {
+            assertSeededIds(file);
+        }
+    }
+
+    private static void assertSeededIds(Path realmFile) throws IOException {
+        JsonNode realm = JsonMapper.builder().build().readTree(Files.readString(realmFile));
         Map<String, String> idByUsername = new HashMap<>();
         realm.path("users").forEach(user -> idByUsername.put(user.path("username").asString(),
                 user.path("id").isMissingNode() ? null : user.path("id").asString()));
 
         for (int n = 1; n <= DemoSeedIds.CUSTOMERS; n++) {
-            assertThat(idByUsername).containsEntry(DemoSeedIds.username(n), DemoSeedIds.subject(n));
+            assertThat(idByUsername).as(realmFile.toString())
+                    .containsEntry(DemoSeedIds.username(n), DemoSeedIds.subject(n));
         }
     }
 

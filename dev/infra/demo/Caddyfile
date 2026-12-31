@@ -1,0 +1,94 @@
+# Live demo entry point (Day 33 F5, ADR 0024): the only container with ports open to the internet.
+#
+#   /                        -> the frontend build in /srv (React SPA; unknown paths fall back to index.html)
+#   /api/*                   -> core-app (path kept: /api/v1/..., incl. the Razorpay webhook /api/v1/webhooks/razorpay)
+#   /aml-api/*               -> risk-aml-service (prefix stripped: /aml-api/api/v1/aml/... -> /api/v1/aml/...)
+#   /auth/*                  -> Keycloak (KC_HTTP_RELATIVE_PATH=/auth)
+#   /actuator/health, /aml-api/actuator/health -> the apps' health status only (uptime monitor, smoke test)
+#
+# Blocked with 403 from the internet: the Keycloak admin console and admin REST API, the master realm, the demo
+# realm's account console (visitors must not change the shared demo passwords or add an OTP), Keycloak's metrics
+# and health, and every actuator endpoint except health (which shows details only to an ADMIN token anyway).
+#
+# HTTPS is automatic: Caddy gets and renews a Let's Encrypt certificate for DEMO_DOMAIN and redirects http to https.
+# DEMO_DOMAIN and ACME_EMAIL come from the container environment (docker-compose.demo.yml).
+#
+# Caddy sorts "handle" blocks by path specificity (longest first) and runs exactly one of them; the block without
+# a matcher (the SPA) comes last. Path matching is case-insensitive, so /auth/ADMIN is blocked too.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$DEMO_DOMAIN} {
+	encode zstd gzip
+
+	# Bigger requests are cut off here; core-app's own limits (6 MB documents, 64 KB webhooks) still apply.
+	request_body {
+		max_size 8MB
+	}
+
+	# On every response, the proxied ones included (defer: applied after the upstream answered).
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), usb=(), interest-cohort=()"
+		-Server
+		-X-Powered-By
+		defer
+	}
+
+	handle /actuator/health {
+		reverse_proxy core-app:8080
+	}
+
+	handle /actuator/* {
+		respond "Not available" 403
+	}
+
+	handle /aml-api/actuator/health {
+		uri strip_prefix /aml-api
+		reverse_proxy risk-aml-service:8081
+	}
+
+	handle /aml-api/actuator/* {
+		respond "Not available" 403
+	}
+
+	handle /aml-api/* {
+		uri strip_prefix /aml-api
+		reverse_proxy risk-aml-service:8081
+	}
+
+	handle /api/* {
+		reverse_proxy core-app:8080
+	}
+
+	handle /auth/* {
+		@blocked path /auth/admin /auth/admin/* /auth/realms/master /auth/realms/master/* /auth/realms/demo/account /auth/realms/demo/account/* /auth/metrics /auth/metrics/* /auth/health /auth/health/*
+		respond @blocked "Not available" 403
+		reverse_proxy keycloak:8080
+	}
+
+	# The SPA. Keycloak sends its own CSP for its pages, so this one applies to the app only:
+	#   script/frame/connect/img *.razorpay.com: Razorpay Checkout in test mode (frontend/src/features/topup/razorpay.ts)
+	#   img *.amazonaws.com: KYC document previews through presigned S3 links (DocumentViewer)
+	#   frame 'self': the silent token renew iframe to /auth (same origin)
+	#   style 'unsafe-inline': style attributes set by Radix UI and Recharts (no inline scripts are allowed)
+	handle {
+		root * /srv
+		header {
+			Content-Security-Policy "default-src 'self'; script-src 'self' https://*.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.amazonaws.com https://*.razorpay.com; font-src 'self' data:; connect-src 'self' https://*.razorpay.com; frame-src 'self' https://*.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests"
+			X-Frame-Options "SAMEORIGIN"
+		}
+		# Vite's hashed bundles never change under the same name; everything else (index.html) is revalidated, so a
+		# deploy is visible at once.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@notAssets not path /assets/*
+		header @notAssets Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
