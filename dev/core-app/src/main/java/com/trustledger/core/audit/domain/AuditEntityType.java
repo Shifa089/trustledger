@@ -9,5 +9,7 @@ public enum AuditEntityType {
     TRANSFER,
     KYC_CASE,
     KYC_DOCUMENT,
+    DATA_REQUEST,
+    AML_CASE,
     RECONCILIATION_RUN
 }

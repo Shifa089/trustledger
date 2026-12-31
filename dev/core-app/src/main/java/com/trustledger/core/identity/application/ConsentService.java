@@ -1,5 +1,6 @@
 package com.trustledger.core.identity.application;
 
+import com.trustledger.core.identity.ConsentRecorded;
 import com.trustledger.core.identity.domain.Consent;
 import com.trustledger.core.identity.domain.ConsentChoice;
 import com.trustledger.core.identity.domain.ConsentPolicy;
@@ -12,6 +13,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,11 +26,14 @@ public class ConsentService {
 
     private final ConsentRepository consents;
     private final ConsentPolicy policy;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    public ConsentService(ConsentRepository consents, IdentityProperties properties, Clock clock) {
+    public ConsentService(ConsentRepository consents, IdentityProperties properties,
+            ApplicationEventPublisher events, Clock clock) {
         this.consents = consents;
         this.policy = new ConsentPolicy(properties.policyVersions());
+        this.events = events;
         this.clock = clock;
     }
 
@@ -55,6 +60,9 @@ public class ConsentService {
             Consent saved = consents.save(Consent.record(userId, choice, ip, now));
             latest.put(saved.getPurpose(), saved);
         }
+        events.publishEvent(new ConsentRecorded(userId, choices.stream()
+                .map(c -> new ConsentRecorded.Decision(c.purpose().name(), c.policyVersion(), c.granted()))
+                .toList()));
         return overview(List.copyOf(latest.values()));
     }
 

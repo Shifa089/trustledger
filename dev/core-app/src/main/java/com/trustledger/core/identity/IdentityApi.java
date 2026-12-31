@@ -16,6 +16,13 @@ public interface IdentityApi {
     Optional<UUID> findUserId(String keycloakSubject);
 
     /**
+     * Our user ID for a Keycloak user we heard about from elsewhere: an officer who acted in risk-aml-service and may
+     * never have called core-app. Creates the user row if there is none, as their first request would (e-mail and name
+     * stay empty). Safe to call concurrently.
+     */
+    UUID ensureUserId(String keycloakSubject);
+
+    /**
      * Looks a user up by mobile number through the blind index, e.g. the recipient of a P2P transfer
      * (FR-P-1). Accepts common formats ({@code 9876543210}, {@code +91 98765 43210}, {@code 09876543210}).
      * Empty for an unknown or malformed number; it never says which.

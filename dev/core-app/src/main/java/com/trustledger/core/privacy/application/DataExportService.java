@@ -1,5 +1,6 @@
 package com.trustledger.core.privacy.application;
 
+import com.trustledger.core.privacy.PersonalDataExportRequested;
 import com.trustledger.core.privacy.domain.DataRequest;
 import com.trustledger.core.privacy.domain.DataRequestRepository;
 import com.trustledger.core.privacy.domain.DataRequestStatus;
@@ -48,6 +49,7 @@ public class DataExportService {
             throw inProgress();
         }
         events.publishEvent(new DataExportRequested(request.getId(), userId));
+        events.publishEvent(new PersonalDataExportRequested(request.getId(), userId)); // the audit trail
         return DataRequestView.of(request, null);
     }
 

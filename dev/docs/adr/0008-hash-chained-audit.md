@@ -184,6 +184,30 @@ entity type, entity ID, actor, action and a half-open `[from, to)` range on `occ
 
 Dependency: `spring-boot-starter-aspectj` for the aspect (ADR 0018).
 
+## WP2 addendum (2026-12-31): full coverage of FR-A-1
+
+"Every state-changing action" was not true yet: consent, KYC submission and upload, a transfer put on hold, a data
+export request and everything an officer did in risk-aml-service left no row. Now:
+
+- **core-app** publishes one public event for each (`ConsentRecorded`, `KycSubmitted`, `KycDocumentUploaded`,
+  `TransferHeld`, `PersonalDataExportRequested`), written BEFORE_COMMIT like the facts of section 2.
+- **risk-aml-service** has no chain of its own. Assign, close, escalate and the STR download write a row to
+  `aml.case_actions` in the same transaction as the action; a relay publishes it as `AmlCaseActionV1` (the outbox
+  pattern of ADR 0007). core-app's consumer claims the event ID in `audit.processed_events` and writes the audit row
+  in one transaction, so a redelivery adds nothing and a crash loses nothing.
+- **Two times.** For these rows `occurred_at` (hashed) is when the officer acted and `created_at` is when the row was
+  chained, returned as `recordedAt`. `seq` is chain order, so `occurred_at` is not always ascending. `created_at` is
+  not hashed.
+- **The officer** is the token subject in the event, mapped to our user ID (created if core-app never saw them).
+- **An unknown action** goes to the dead-letter topic: losing an audit fact silently is the one thing not allowed.
+- **Coverage tests** (`AuditCoverageIT`, `AmlAuditCoverageIT`) read the endpoints from Spring MVC and fail when a
+  state-changing one has neither an audit action nor a written exemption. The one exemption is `POST /topups`: an
+  unpaid order moves nothing, and the payment is audited as TOPUP_CAPTURED.
+
+Alternative: a second hash chain inside risk-aml-service. Atomic there, but auditors would have two chains to verify
+and no single order of events. **Limits:** AML rows arrive a moment later instead of atomically, they carry no IP or
+user agent (the contract stays minimal), and *refused* AML requests are not recorded.
+
 ## Code check (2026-11-23, Day 25 B, M16)
 
 Matches the code: `CanonicalJson`, the advisory lock key `0x544C_5F41_5544_4954` ("TL_AUDIT") in

@@ -2,10 +2,15 @@ package com.trustledger.core.audit.application;
 
 import com.trustledger.core.audit.domain.AuditContext;
 import com.trustledger.core.audit.domain.AuditEntry;
+import com.trustledger.core.identity.ConsentRecorded;
+import com.trustledger.core.kyc.KycDocumentUploaded;
 import com.trustledger.core.kyc.KycLevelUpgraded;
+import com.trustledger.core.kyc.KycSubmitted;
 import com.trustledger.core.payments.TopupCaptured;
 import com.trustledger.core.payments.TransferCompleted;
+import com.trustledger.core.payments.TransferHeld;
 import com.trustledger.core.privacy.PersonalDataErased;
+import com.trustledger.core.privacy.PersonalDataExportRequested;
 import com.trustledger.core.shared.EventMetadata;
 import com.trustledger.core.wallet.WalletCreated;
 import com.trustledger.core.wallet.WalletFrozen;
@@ -80,6 +85,36 @@ class AuditListeners {
     @Order(Ordered.LOWEST_PRECEDENCE)
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
     void on(PersonalDataErased event) {
+        write(AuditEntries.of(event), null);
+    }
+
+    @Order(Ordered.LOWEST_PRECEDENCE)
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+    void on(TransferHeld event) {
+        write(AuditEntries.of(event), null);
+    }
+
+    @Order(Ordered.LOWEST_PRECEDENCE)
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+    void on(ConsentRecorded event) {
+        write(AuditEntries.of(event), null);
+    }
+
+    @Order(Ordered.LOWEST_PRECEDENCE)
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+    void on(KycSubmitted event) {
+        write(AuditEntries.of(event), null);
+    }
+
+    @Order(Ordered.LOWEST_PRECEDENCE)
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+    void on(KycDocumentUploaded event) {
+        write(AuditEntries.of(event), null);
+    }
+
+    @Order(Ordered.LOWEST_PRECEDENCE)
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+    void on(PersonalDataExportRequested event) {
         write(AuditEntries.of(event), null);
     }
 

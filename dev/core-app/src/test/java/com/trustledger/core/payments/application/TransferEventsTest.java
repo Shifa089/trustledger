@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.trustledger.core.ledger.AccountCodes;
@@ -17,14 +18,15 @@ import com.trustledger.core.ledger.EntryType;
 import com.trustledger.core.ledger.LedgerApi;
 import com.trustledger.core.ledger.PostingCommand;
 import com.trustledger.core.payments.TransferCompleted;
+import com.trustledger.core.payments.TransferHeld;
 import com.trustledger.core.payments.domain.Transfer;
 import com.trustledger.core.payments.domain.TransferRepository;
 import com.trustledger.core.payments.domain.TransferStatus;
-import com.trustledger.core.shared.EventMetadata;
-import com.trustledger.core.shared.paging.PagingProperties;
 import com.trustledger.core.shared.ErrorCode;
+import com.trustledger.core.shared.EventMetadata;
 import com.trustledger.core.shared.Money;
 import com.trustledger.core.shared.TrustLedgerException;
+import com.trustledger.core.shared.paging.PagingProperties;
 import com.trustledger.core.wallet.WalletApi;
 import com.trustledger.core.wallet.WalletLimits;
 import com.trustledger.core.wallet.WalletStatus;
@@ -175,14 +177,16 @@ class TransferEventsTest {
     }
 
     @Test
-    void heldTransferPublishesNothingAndPostsNothing() {
+    void heldTransferPublishesOnlyTransferHeldAndPostsNothing() {
         TransferResult result = send("50000.00");
 
         assertThat(result.status()).isEqualTo(TransferStatus.HELD_FOR_REVIEW);
         verify(wallets).hold(SENDER, Money.parse("50000.00"));
         verify(ledger, never()).post(any());
         verify(wallets, never()).debit(any(), any());
-        verify(events, never()).publishEvent(any());
+        // For the audit trail; TransferCompleted (AML, notifications) waits for the approval.
+        verify(events).publishEvent(new TransferHeld(TRANSFER_ID, SENDER, RECEIVER, Money.parse("50000.00")));
+        verifyNoMoreInteractions(events);
     }
 
     @Test

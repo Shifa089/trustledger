@@ -77,8 +77,8 @@ class AmlCaseController {
 
     /** The STR export as a download; never cached (it is evidence about a customer). */
     @GetMapping(path = "/{id}/str-report", version = "1")
-    ResponseEntity<String> strReport(@PathVariable UUID id) {
-        StrReport report = service.strReport(id);
+    ResponseEntity<String> strReport(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        StrReport report = service.strReport(id, Callers.officerId(jwt));
         return ResponseEntity.ok()
                 .contentType(TEXT_CSV)
                 .cacheControl(CacheControl.noStore())

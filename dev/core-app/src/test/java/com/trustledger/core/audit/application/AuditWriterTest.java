@@ -97,6 +97,18 @@ class AuditWriterTest {
         assertThat(event.after()).containsEntry("email", "o***@example.test").containsEntry("status", "FROZEN");
     }
 
+    /** An action that arrives later from another service keeps its own time; created_at is when it was chained. */
+    @Test
+    void anEarlierOccurredAtIsHashedWhileCreatedAtIsNow() {
+        when(store.latestHash()).thenReturn(Optional.empty());
+        Instant earlier = Instant.parse("2026-11-22T08:00:00Z");
+
+        ChainedAuditEvent written = writer.write(entry(Map.of("status", "FROZEN")), context, earlier);
+
+        assertThat(written.event().occurredAt()).isEqualTo(earlier);
+        org.mockito.Mockito.verify(store).append(any(), any(), any(), eq(NOW));
+    }
+
     @Test
     void aBadEntryFailsBeforeTheLockIsTaken() {
         assertThatThrownBy(() -> writer.write(entry(Map.of("amount", 1.5)), context))

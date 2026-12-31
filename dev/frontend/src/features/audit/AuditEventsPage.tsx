@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { friendlyMessage } from '@/api/errors'
 import { useAuditEvents, type AuditEvent } from '@/api/operations'
 import { ErrorAlert } from '@/components/ErrorAlert'
 import { FormField } from '@/components/FormField'
@@ -13,11 +14,20 @@ import {
   tdClass,
   thClass,
 } from '@/components/staff'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
+import { Input, Select } from '@/components/ui/input'
 import { formatDateTime, todayInIndia } from '@/lib/dates'
-import { ACTIONS, AUDIT_FIELDS, ENTITY_TYPES, toAuditQuery, type AuditField } from './auditQuery'
+import {
+  ACTIONS,
+  AUDIT_FIELDS,
+  ENTITY_TYPES,
+  outcomeOf,
+  recordedLate,
+  toAuditQuery,
+  type AuditField,
+} from './auditQuery'
 import { AuditVerify } from './AuditVerify'
 
 /**
@@ -74,6 +84,18 @@ export function AuditEventsPage() {
             {field('entityId', 'Entity ID')}
             {field('action', 'Action', { list: 'audit-actions' })}
             {field('actorId', 'Actor ID')}
+            <FormField id="audit-outcome" label="Outcome">
+              <Select
+                value={query.outcome ?? ''}
+                onChange={(event) => {
+                  update('outcome', event.target.value)
+                }}
+              >
+                <option value="">All</option>
+                <option value="SUCCEEDED">Succeeded</option>
+                <option value="REJECTED">Refused</option>
+              </Select>
+            </FormField>
             {field('from', 'From', { type: 'date', max: today })}
             {field('to', 'To', { type: 'date', max: today })}
             <datalist id="audit-entity-types">
@@ -147,6 +169,7 @@ function EventsTable({ events }: { events: readonly AuditEvent[] }) {
             <th scope="col" className={thClass}>Time</th>
             <th scope="col" className={thClass}>Actor</th>
             <th scope="col" className={thClass}>Action</th>
+            <th scope="col" className={thClass}>Outcome</th>
             <th scope="col" className={thClass}>Entity</th>
             <th scope="col" className={thClass}>Correlation</th>
             <th scope="col" className={thClass}>
@@ -157,6 +180,7 @@ function EventsTable({ events }: { events: readonly AuditEvent[] }) {
         <tbody>
           {events.map((event) => {
             const expanded = open === event.seq
+            const { refused, errorCode } = outcomeOf(event)
             return (
               <Fragment key={event.seq}>
                 <tr className="border-b last:border-0">
@@ -169,6 +193,12 @@ function EventsTable({ events }: { events: readonly AuditEvent[] }) {
                     )}
                   </td>
                   <td className={`${tdClass} font-mono text-xs`}>{event.action}</td>
+                  <td className={tdClass}>
+                    <Badge variant={refused ? 'destructive' : 'secondary'}>{refused ? 'Refused' : 'Succeeded'}</Badge>
+                    {errorCode !== undefined && (
+                      <span className="mt-1 block font-mono text-xs text-muted-foreground">{errorCode}</span>
+                    )}
+                  </td>
                   <td className={tdClass}>
                     <span className="font-mono text-xs">{event.entityType}</span>
                     {event.entityId !== null && (
@@ -194,7 +224,18 @@ function EventsTable({ events }: { events: readonly AuditEvent[] }) {
                 </tr>
                 {expanded && (
                   <tr className="border-b bg-muted/40">
-                    <td colSpan={7} className="px-3 py-3">
+                    <td colSpan={8} className="px-3 py-3">
+                      {errorCode !== undefined && (
+                        <p className="mb-3 text-sm">
+                          <span className="font-medium">Why it was refused:</span> {friendlyMessage(errorCode)}
+                        </p>
+                      )}
+                      {recordedLate(event) && (
+                        <p className="mb-3 text-sm">
+                          <span className="font-medium">Recorded later:</span> it happened at{' '}
+                          {formatDateTime(event.occurredAt)} and joined the chain at {formatDateTime(event.recordedAt)}.
+                        </p>
+                      )}
                       <div className="grid gap-4 lg:grid-cols-2">
                         <div>
                           <p className="text-xs font-medium text-muted-foreground">Before</p>

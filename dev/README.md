@@ -3,9 +3,9 @@
 **A regulated digital wallet with a double-entry ledger, KYC, AML monitoring and a tamper-evident audit trail.**
 Customers complete KYC, add money through Razorpay, and send it to each other. Every rupee is a balanced, append-only
 journal entry. Two different compliance officers approve each full KYC. A separate AML service watches every money
-movement over Kafka and freezes a wallet on its own when a high-risk rule fires. Money movements, wallet changes and
-officer decisions in core-app land in a SHA-256 hash chain that an auditor can verify. Java 25 and Spring Boot 4: a modular monolith (Spring Modulith) plus one
-event-driven microservice, with all tests running against real infrastructure in containers.
+movement over Kafka and freezes a wallet on its own when a high-risk rule fires. Every state-changing
+action lands in a SHA-256 hash chain that an auditor can verify. Java 25 and Spring Boot 4: a modular monolith (Spring
+Modulith) plus one event-driven microservice, with all tests running against real infrastructure in containers.
 
 > Portfolio project. All users and data are fake, and payments use Razorpay **test mode** only.
 
@@ -83,7 +83,7 @@ else.
 | **Maker-checker** | Four-eyes principle for KYC approval | Officer A verifies, a **different** officer B approves. Enforced in code and by a database check | `ComplianceKycIT` |
 | **AML monitoring** | PMLA: transaction monitoring and suspicious transaction reports (STR) | R1 velocity (>5 transfers in 10 min), R2 structuring (3+ of ₹45,000–49,999.99 in 24 h), R3 large amount (≥ ₹1,00,000), R4 fan-out (10+ recipients in 24 h). HIGH alerts **freeze the wallet automatically**. Cases: OPEN → INVESTIGATING → closed as false positive or ESCALATED with an STR CSV export | `*RuleTest`, `RuleEngineIT`, `AccountFreezeRequestedConsumerIT` |
 | **Freeze** | Regulator or compliance hold | Officers freeze and unfreeze with a reason. A frozen wallet can't send, receive or top up | `WalletAuditedActionsIT` |
-| **Audit trail** | Regulatory record keeping | Money movements, wallet and KYC level changes, erasures, and every officer or admin action in core-app write a SHA-256 **hash-chained**, append-only row. AML case actions and some customer steps (consent, KYC submission) are not in it yet. `/audit/verify` finds the first broken link | `AuditTrailIT`, `AuditApiIT` |
+| **Audit trail** | Regulatory record keeping | Every state change and every officer or admin action, AML cases included, writes a SHA-256 **hash-chained**, append-only row; a test fails when a new endpoint has none. `/audit/verify` finds the first broken link | `AuditTrailIT`, `AuditCoverageIT`, `AmlCaseActionAuditIT` |
 | **Data protection (DPDP Act 2023)** | Consent, minimisation, access and erasure rights | Versioned consent history. PAN, DOB, address, phone, e-mail **AES-256-GCM encrypted** with HMAC blind indexes, masked in every response and log. Data export (JSON in S3, presigned link). **Erasure** removes personal data but keeps the ledger, transfers and audit trail; KYC records stay for the 5-year PMLA retention | `ErasureIT`, `ConsentsIT` |
 | **PCI DSS scope** | Card data handling | **Out of scope by design:** card details are entered only in Razorpay Checkout and never reach our servers. We store order and payment IDs | Architecture (no card fields anywhere) |
 | **Payment integrity** | Gateway notifications must be authentic | Webhooks are verified by HMAC-SHA256 over the raw body in constant time, stored, and de-duplicated by event ID | `RazorpayWebhookControllerIT`, `TopupWebhookSettlementIT` |

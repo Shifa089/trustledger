@@ -22,7 +22,7 @@ class KafkaTopicsIT {
     KafkaContainer kafka;
 
     @Test
-    void allFourContractTopicsAreCreated() throws Exception {
+    void allContractTopicsAreCreated() throws Exception {
         try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG,
                 kafka.getBootstrapServers()))) {
             Map<String, TopicDescription> topics = admin.describeTopics(KafkaTopicsConfig.TOPICS)
@@ -42,7 +42,8 @@ class KafkaTopicsIT {
                 kafka.getBootstrapServers()))) {
             assertThat(admin.describeTopics(KafkaTopicsConfig.DEAD_LETTER_TOPICS).allTopicNames().get())
                     .containsOnlyKeys("trustledger.aml.account-freeze-requested.v1.DLT",
-                            "trustledger.aml.case-status-changed.v1.DLT");
+                            "trustledger.aml.case-status-changed.v1.DLT",
+                            "trustledger.aml.case-action.v1.DLT");
         }
     }
 }

@@ -41,13 +41,21 @@ public class AuditWriter {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public ChainedAuditEvent write(AuditEntry entry, AuditContext context) {
-        Instant now = clock.instant();
+        return write(entry, context, clock.instant());
+    }
+
+    /**
+     * For something that happened earlier, elsewhere: an officer's action that arrives from risk-aml-service.
+     * {@code occurredAt} is hashed; the time it was chained is stored next to it as {@code created_at}.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ChainedAuditEvent write(AuditEntry entry, AuditContext context, Instant occurredAt) {
         // Built (and validated) before the lock: a bad entry fails without making anyone wait.
-        AuditEvent event = AuditEvent.of(now, AuditMasker.mask(entry), context);
+        AuditEvent event = AuditEvent.of(occurredAt, AuditMasker.mask(entry), context);
         store.lockChain();
         String prevHash = store.latestHash().orElse(AuditHashing.GENESIS_HASH);
         String hash = AuditHashing.hash(prevHash, event);
-        long seq = store.append(event, prevHash, hash, now);
+        long seq = store.append(event, prevHash, hash, clock.instant());
         return new ChainedAuditEvent(seq, event, prevHash, hash);
     }
 }

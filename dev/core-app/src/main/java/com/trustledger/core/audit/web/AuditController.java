@@ -4,6 +4,7 @@ import com.trustledger.core.audit.application.AuditEventPage;
 import com.trustledger.core.audit.application.AuditQueryService;
 import com.trustledger.core.audit.application.AuditVerificationService;
 import com.trustledger.core.audit.domain.AuditEventFilter;
+import com.trustledger.core.audit.domain.AuditOutcome;
 import com.trustledger.core.audit.domain.ChainVerification;
 import jakarta.validation.constraints.Min;
 import java.time.Instant;
@@ -53,11 +54,13 @@ public class AuditController {
             @RequestParam(required = false) UUID entityId,
             @RequestParam(required = false) UUID actorId,
             @RequestParam(required = false) String action,
+            @RequestParam(required = false) AuditOutcome outcome,
             @RequestParam(required = false) Instant from,
             @RequestParam(required = false) Instant to,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(required = false) Integer size) { // bounds: trustledger.paging, checked in the service
-        return query.search(new AuditEventFilter(entityType, entityId, actorId, action, from, to), page, size);
+        return query.search(new AuditEventFilter(entityType, entityId, actorId, action, outcome, from, to), page,
+                size);
     }
 
     /** Always walks the live chain: never cache the answer. */
