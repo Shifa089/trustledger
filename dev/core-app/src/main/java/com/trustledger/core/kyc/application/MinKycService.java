@@ -25,8 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Minimum KYC (FR-KYC-1, FR-KYC-4). Formats are checked by Bean Validation at the edge and again by the
  * aggregate; this service adds the rules that need state or time: one MIN case per user, consent to
- * the current policies (FR-ID-3), 18+ in India, one account per mobile number. Then the case is approved automatically (the OTP check is simulated)
- * and {@link KycLevelUpgraded} is published.
+ * the current policies (FR-ID-3), 18+ in India, one account per mobile number. Then the case is approved
+ * automatically (the OTP check is simulated) and {@link KycLevelUpgraded} is published.
  * <p>
  * Everything runs in one transaction: if any step fails, neither the phone on the user nor the case is
  * stored, and the event is not delivered.

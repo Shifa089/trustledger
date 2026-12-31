@@ -23,7 +23,8 @@ public record KycReviewCaseView(UUID id, UUID userId, KycLevel level, KycStatus 
     static KycReviewCaseView of(KycCase c, MaskedIdentityView identity, List<KycDocument> documents,
             List<DocumentType> missingDocuments) {
         return new KycReviewCaseView(c.getId(), c.getUserId(), c.getLevel(), c.getStatus(), c.getAddress(),
-                identity, documents.stream().map(KycDocumentView::of).toList(), missingDocuments, c.getVerifiedBy(), c.getVerifiedAt(),
+                identity, documents.stream().map(KycDocumentView::of).toList(), missingDocuments,
+                c.getVerifiedBy(), c.getVerifiedAt(),
                 c.getApprovedBy(), c.getApprovedAt(), c.getRejectedBy(), c.getRejectedAt(), c.getRejectionReason(),
                 c.getCreatedAt(), c.getUpdatedAt());
     }

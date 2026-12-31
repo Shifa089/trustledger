@@ -164,8 +164,8 @@ export function KycReviewPage() {
               {c.status === 'SUBMITTED' && c.missingDocuments.length > 0
                 ? `Waiting for documents: ${c.missingDocuments.map((type) => DOCUMENT_LABELS[type]).join(', ')}. The case can't be verified yet, but you can reject it.`
                 : c.status === 'SUBMITTED'
-                ? 'Maker step: verify that the documents match the details, or reject with a reason.'
-                : 'Checker step: approve (only an officer who did not verify), or reject with a reason.'}
+                  ? 'Maker step: verify that the documents match the details, or reject with a reason.'
+                  : 'Checker step: approve (only an officer who did not verify), or reject with a reason.'}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">

@@ -6,7 +6,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Writes one FULL-tier test wallet straight into the tables (M13 perf data, M16 demo data): a user without personal
- * data, consent to the current TERMS and PRIVACY versions, approved MIN and FULL KYC cases, a FULL, ACTIVE wallet with an opening balance, its {@code WALLET:<id>} ledger
+ * data, consent to the current TERMS and PRIVACY versions, approved MIN and FULL KYC
+ * cases, a FULL, ACTIVE wallet with an opening balance, its {@code WALLET:<id>} ledger
  * account and an opening journal entry (debit {@code PLATFORM:GATEWAY_CLEARING}, credit the wallet), so the cached
  * balance equals the ledger-derived balance and reconciliation finds no drift.
  * <p>
