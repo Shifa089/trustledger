@@ -1,0 +1,159 @@
+{
+  "realm": "demo",
+  "enabled": true,
+  "displayName": "TrustLedger live demo (TEST MODE, fake data)",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "registrationEmailAsUsername": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "bruteForceProtected": false,
+  "accessTokenLifespan": 300,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "roles": {
+    "realm": [
+      { "name": "CUSTOMER", "description": "Wallet customer: KYC, add money, send money, statements, privacy requests" },
+      { "name": "COMPLIANCE_OFFICER", "description": "Reviews KYC (maker or checker), held transfers, wallet freezes, AML cases. No OTP on the live demo." },
+      { "name": "ADMIN", "description": "Reconciliation, ledger balances, configuration. No OTP on the live demo." },
+      { "name": "AUDITOR", "description": "Read-only access to audit events and chain verification" },
+      {
+        "name": "default-roles-demo",
+        "description": "Deliberately empty: no self-registration, and no account-console roles (manage-account), so visitors can't change the shared demo passwords or add an OTP",
+        "composite": false
+      }
+    ]
+  },
+  "defaultRole": { "name": "default-roles-demo" },
+  "clients": [
+    {
+      "clientId": "trustledger-web",
+      "name": "TrustLedger web app (live demo)",
+      "description": "Browser SPA served by Caddy on the demo domain. Public client: authorization code flow with PKCE (S256) only.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": ["https://${TRUSTLEDGER_DEMO_DOMAIN}/*"],
+      "webOrigins": ["https://${TRUSTLEDGER_DEMO_DOMAIN}"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://${TRUSTLEDGER_DEMO_DOMAIN}/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "trustledger-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "trustledger-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "trustledger-smoke",
+      "name": "TrustLedger smoke test (live demo)",
+      "description": "Password grant for scripts/smoke.sh after each deploy. The demo passwords are public on the landing page, so this grants nothing a visitor can't do in the browser.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "trustledger-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "trustledger-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "de300001-0000-4000-8000-000000000001",
+      "username": "customer1",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Customer One",
+      "email": "customer1@example.test",
+      "credentials": [{ "type": "password", "value": "${TRUSTLEDGER_DEMO_USER_PASSWORD}", "temporary": false }],
+      "realmRoles": ["CUSTOMER"]
+    },
+    {
+      "id": "de300001-0000-4000-8000-000000000002",
+      "username": "customer2",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Customer Two",
+      "email": "customer2@example.test",
+      "credentials": [{ "type": "password", "value": "${TRUSTLEDGER_DEMO_USER_PASSWORD}", "temporary": false }],
+      "realmRoles": ["CUSTOMER"]
+    },
+    {
+      "username": "officer1",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Officer One",
+      "email": "officer1@example.test",
+      "credentials": [{ "type": "password", "value": "${TRUSTLEDGER_DEMO_USER_PASSWORD}", "temporary": false }],
+      "realmRoles": ["COMPLIANCE_OFFICER"]
+    },
+    {
+      "username": "officer2",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Officer Two",
+      "email": "officer2@example.test",
+      "credentials": [{ "type": "password", "value": "${TRUSTLEDGER_DEMO_USER_PASSWORD}", "temporary": false }],
+      "realmRoles": ["COMPLIANCE_OFFICER"]
+    },
+    {
+      "username": "admin1",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Admin One",
+      "email": "admin1@example.test",
+      "credentials": [{ "type": "password", "value": "${TRUSTLEDGER_DEMO_USER_PASSWORD}", "temporary": false }],
+      "realmRoles": ["ADMIN"]
+    },
+    {
+      "username": "auditor1",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Auditor One",
+      "email": "auditor1@example.test",
+      "credentials": [{ "type": "password", "value": "${TRUSTLEDGER_DEMO_USER_PASSWORD}", "temporary": false }],
+      "realmRoles": ["AUDITOR"]
+    }
+  ]
+}

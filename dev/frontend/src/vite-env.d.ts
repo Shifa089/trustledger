@@ -7,6 +7,7 @@ interface ImportMetaEnv {
   readonly VITE_OIDC_CLIENT_ID?: string
   readonly VITE_GITHUB_URL?: string
   readonly VITE_VIDEO_URL?: string
+  readonly VITE_DEMO_PASSWORD?: string
 }
 
 interface ImportMeta {

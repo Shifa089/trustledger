@@ -97,20 +97,67 @@ class ContainerImageTest {
                 "**/target/", ".git");
     }
 
+    /** ADR 0022 + 0024: images are built and pushed only from the default branch, after every check passed. */
     @Test
-    void ciBuildsTheImagesOnlyOnTheDefaultBranchAfterTestsAndScansAndPushesNothing() {
-        String workflow = read(WORKFLOW);
-        int start = workflow.indexOf("\n  images:\n");
-        assertThat(start).as("images job").isNotNegative();
-        String job = workflow.substring(start);
+    void ciPushesImagesOnlyFromTheDefaultBranchAfterTestsAndScansAndOnlyToGhcrWithTheWorkflowToken() {
+        String images = job(read(WORKFLOW), "images");
 
-        assertThat(job).contains(
+        assertThat(images).contains(
                 "if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', "
                         + "github.event.repository.default_branch)",
-                "needs: [verify, dependency-scan, secret-scan]",
-                "docker build -f \"$app/Dockerfile\"",
-                "for app in core-app risk-aml-service");
-        assertThat(job).doesNotContain("docker push", "docker login", "aws-actions/", "secrets.");
+                "needs: [verify, dependency-scan, secret-scan, frontend, demo-config]",
+                "runner: ubuntu-24.04-arm",
+                "docker build --platform \"linux/$ARCH\" -f \"$app/Dockerfile\"",
+                "for app in core-app risk-aml-service",
+                "PREFIX=ghcr.io/",
+                "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}",
+                "docker login ghcr.io -u \"$GITHUB_ACTOR\" --password-stdin");
+        // The workflow token is the only secret; nothing in the image jobs can reach AWS.
+        assertThat(images.replace("secrets.GITHUB_TOKEN", "")).doesNotContain("secrets.");
+        assertThat(images).doesNotContain("id-token", "aws ");
+        assertThat(job(read(WORKFLOW), "manifests")).contains("needs: images", "docker buildx imagetools create");
+    }
+
+    /** ADR 0021: the workflow uses only GitHub's own actions; everything else is a pinned image or a plain CLI. */
+    @Test
+    void ciUsesOnlyGithubsOwnActions() {
+        Matcher uses = Pattern.compile("(?m)^\\s*(?:-\\s*)?uses:\\s*(\\S+)").matcher(read(WORKFLOW));
+        while (uses.find()) {
+            assertThat(uses.group(1)).as("third-party action").startsWith("actions/");
+        }
+    }
+
+    /**
+     * ADR 0024: the deploy job is the only one that may get an OIDC token; it runs the SSM document with this commit's
+     * SHA (no SSH, no stored AWS key) after the multi-arch tags exist, and smoke-tests the public URL.
+     */
+    @Test
+    void deployGoesThroughSsmWithOidcAndIsSmokeTested() {
+        String workflow = read(WORKFLOW);
+        String deploy = job(workflow, "deploy");
+
+        assertThat(deploy).contains(
+                "needs: manifests",
+                "id-token: write",
+                "name: demo",
+                "cancel-in-progress: false",
+                "audience=sts.amazonaws.com",
+                "aws sts assume-role-with-web-identity",
+                "--document-name TrustLedger-Deploy",
+                "--parameters \"Tag=$GITHUB_SHA\"",
+                "TRUSTLEDGER_REALM: demo",
+                "run: scripts/smoke.sh");
+        assertThat(deploy).doesNotContain("ssh ", "scp ", "secrets.", "AWS_SECRET_ACCESS_KEY: ${{");
+        assertThat(workflow.split("id-token: write", -1)).as("jobs with id-token: write").hasSize(2);
+    }
+
+    /** One job of the workflow: from "  name:" up to the next top-level job. */
+    private static String job(String workflow, String name) {
+        int start = workflow.indexOf("\n  " + name + ":\n");
+        assertThat(start).as("job %s", name).isNotNegative();
+        Matcher next = Pattern.compile("(?m)^  [a-z][a-z-]*:$").matcher(workflow);
+        int end = next.find(start + name.length() + 4) ? next.start() : workflow.length();
+        return workflow.substring(start, end);
     }
 
     private static String dockerfile(String app) {

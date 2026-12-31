@@ -39,6 +39,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.springframework.web.client.ResourceAccessException;
 
 /**
  * The Razorpay adapter against a WireMock Razorpay: wire format, error mapping, timeout, retry and circuit
@@ -413,7 +414,8 @@ class RazorpayGatewayAdapterTest {
             for (int i = 0; i < 10; i++) {
                 GatewayUnavailableException timeout = catchThrowableOfType(GatewayUnavailableException.class,
                         () -> adapter.fetchPayment(PAYMENT_ID));
-                assertThat(timeout).hasCauseInstanceOf(TimeoutException.class);
+                // The HTTP read timeout and the outer time limit have the same value: either may fire first.
+                assertThat(timeout.getCause()).isInstanceOfAny(TimeoutException.class, ResourceAccessException.class);
             }
             assertThat(adapter.circuitState()).isEqualTo(CircuitBreaker.State.OPEN);
             assertThat(requests()).isEqualTo(10);

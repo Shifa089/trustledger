@@ -30,6 +30,30 @@ const FEATURES: readonly { title: string; text: string }[] = [
   { title: 'Privacy by design', text: 'Encrypted personal data, consent records, data export and erasure.' },
 ]
 
+/**
+ * How to sign in. The live demo build sets VITE_DEMO_PASSWORD: one shared, public password and no OTP (its own
+ * Keycloak realm, reset every night). Locally the users' password comes from .env and staff need an OTP.
+ */
+export function SignInHint({ demoPassword }: { demoPassword: string | undefined }) {
+  if (demoPassword !== undefined) {
+    return (
+      <>
+        Each role sees its own navigation. Password for every account:{' '}
+        <span className="font-mono font-medium text-foreground" data-testid="demo-password">
+          {demoPassword}
+        </span>
+        . No OTP on the live demo. Use fake data only: all data is reset every night.
+      </>
+    )
+  }
+  return (
+    <>
+      Each role sees its own navigation. Locally the password is TRUSTLEDGER_DEV_USER_PASSWORD from .env; officers and
+      the admin also need an OTP (see the README).
+    </>
+  )
+}
+
 export function LandingPage() {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-12 px-6 py-10">
@@ -102,8 +126,7 @@ export function LandingPage() {
           <CardHeader>
             <CardTitle>Sign in as any of these fake users</CardTitle>
             <CardDescription>
-              Each role sees its own navigation. Locally the password is TRUSTLEDGER_DEV_USER_PASSWORD from .env;
-              officers and the admin also need an OTP (see the README).
+              <SignInHint demoPassword={config.demoPassword} />
             </CardDescription>
           </CardHeader>
           <CardContent>

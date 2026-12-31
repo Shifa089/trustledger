@@ -7,9 +7,11 @@ on:
 permissions:
   contents: read
 
+# A newer push cancels the older run of the same branch, except on the default branch: there a run may be deploying
+# the live demo, and a deploy stopped halfway leaves the stack between two releases (Day 33, ADR 0024).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 defaults:
   run:
@@ -191,33 +193,94 @@ jobs:
           path: dev/frontend/playwright-report/
           retention-days: 7
 
-  # Container images (M14, ADR 0022): both Dockerfiles are built on pushes to the default branch only, and only after
-  # the tests and both scans passed (test -> scan -> build). Nothing is pushed to a registry or deployed yet; that is
-  # the AWS half of M14. The checks below keep the properties the Dockerfiles promise: non-root, a HEALTHCHECK on
-  # /actuator/health and a layered jar.
-  images:
-    name: Build container images
-    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    needs: [verify, dependency-scan, secret-scan]
+  # Live demo files (Day 33 F5, ADR 0024), on every push: the compose file resolves with the template env file, the
+  # Caddyfile is valid for the Caddy version of the web image, the shell scripts pass shellcheck, the JSON files parse
+  # and the SSM document's shell is valid POSIX sh. Nothing here talks to AWS.
+  demo-config:
+    name: Live demo config (compose, Caddyfile, scripts)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      TAG: ${{ github.sha }}
+    timeout-minutes: 10
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Build both images
+      - name: docker-compose.demo.yml resolves with demo.env.example
+        run: |
+          TRUSTLEDGER_TAG="$GITHUB_SHA" docker compose -f infra/demo/docker-compose.demo.yml \
+            --env-file infra/demo/demo.env.example config --quiet
+
+      - name: Caddyfile is valid (same pinned Caddy image as frontend/Dockerfile)
+        run: |
+          caddy_image=$(sed -n 's/^ARG CADDY_IMAGE=//p' frontend/Dockerfile)
+          docker run --rm -e DEMO_DOMAIN=demo.example.com -e ACME_EMAIL=ci@example.com \
+            -v "$PWD/infra/demo/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            "$caddy_image" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: shellcheck
+        run: shellcheck infra/demo/*.sh infra/demo/postgres/*.sh scripts/reset-demo.sh scripts/smoke.sh
+
+      - name: JSON files parse, SSM document shell is valid
+        run: |
+          for f in infra/demo/keycloak/realm-demo.json infra/demo/aws/*.json; do jq empty "$f"; done
+          yq '.mainSteps[0].inputs.runCommand[]' infra/demo/aws/ssm-deploy-document.yaml \
+            | sed "s/{{ Tag }}/$GITHUB_SHA/" > "$RUNNER_TEMP/ssm-deploy.sh"
+          sh -n "$RUNNER_TEMP/ssm-deploy.sh"
+
+  # Container images (M14, ADR 0022; multi-arch and pushed since Day 33, ADR 0024): on pushes to the default branch
+  # only, after the tests, both scans, the frontend checks and the demo config passed. Each architecture is built on
+  # a native runner (ubuntu-24.04-arm is free for public repositories), so nothing runs under emulation, and pushed
+  # to GitHub Container Registry as <sha>-<arch>; the manifests job joins them into multi-arch tags. The checks keep
+  # what the Dockerfiles promise: non-root, a HEALTHCHECK on /actuator/health and a layered jar for the apps; non-root,
+  # the built app in /srv and no localhost URL in the bundle for the web image.
+  images:
+    name: Images (${{ matrix.arch }})
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: [verify, dependency-scan, secret-scan, frontend, demo-config]
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ github.sha }}
+      ARCH: ${{ matrix.arch }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Image names (GHCR needs a lower-case owner)
+        run: echo "PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+
+      # The web image's VITE_* values are public by design (they end up in the browser): the live demo's shared
+      # password is shown on its landing page. API and Keycloak URLs are paths (frontend/Dockerfile defaults).
+      - name: Build the three images
+        env:
+          VIDEO_URL: ${{ vars.DEMO_VIDEO_URL }}
+          DEMO_PASSWORD: ${{ vars.DEMO_USER_PASSWORD }}
         run: |
           for app in core-app risk-aml-service; do
-            docker build -f "$app/Dockerfile" -t "trustledger/$app:$TAG" .
+            docker build --platform "linux/$ARCH" -f "$app/Dockerfile" -t "$PREFIX/trustledger-$app:$TAG-$ARCH" .
           done
+          docker build --platform "linux/$ARCH" \
+            --build-arg "VITE_GITHUB_URL=https://github.com/$GITHUB_REPOSITORY" \
+            --build-arg "VITE_VIDEO_URL=$VIDEO_URL" \
+            --build-arg "VITE_DEMO_PASSWORD=$DEMO_PASSWORD" \
+            -t "$PREFIX/trustledger-web:$TAG-$ARCH" frontend
 
       - name: Check the images
         run: |
           for app in core-app risk-aml-service; do
-            image="trustledger/$app:$TAG"
+            image="$PREFIX/trustledger-$app:$TAG-$ARCH"
             user=$(docker image inspect --format '{{.Config.User}}' "$image")
             uid=$(docker run --rm --entrypoint id "$image" -u)
             echo "$image: USER '$user', runs as uid $uid"
@@ -227,4 +290,129 @@ jobs:
             docker run --rm --entrypoint ls "$image" /app/application.jar /app/lib > /dev/null \
               || { echo "::error::$image is not the extracted layered jar"; exit 1; }
           done
-          docker image ls 'trustledger/*'
+          web="$PREFIX/trustledger-web:$TAG-$ARCH"
+          uid=$(docker run --rm --entrypoint id "$web" -u)
+          echo "$web: runs as uid $uid"
+          if [ "$uid" = "0" ]; then echo "::error::$web runs as root"; exit 1; fi
+          docker run --rm --entrypoint ls "$web" /srv/index.html > /dev/null \
+            || { echo "::error::$web has no app in /srv"; exit 1; }
+          if docker run --rm --entrypoint sh "$web" -c 'grep -l "localhost:8[01]8[01]" /srv/assets/*.js'; then
+            echo "::error::$web calls localhost: the bundle was built with local URLs"; exit 1
+          fi
+          docker image ls "$PREFIX/*"
+
+      - name: Push to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for image in trustledger-core-app trustledger-risk-aml-service trustledger-web; do
+            docker push --quiet "$PREFIX/$image:$TAG-$ARCH"
+          done
+          docker logout ghcr.io
+
+  # One multi-arch tag per image: <sha> (what the demo deploys and rolls back to) and latest.
+  manifests:
+    name: Multi-arch image tags
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ github.sha }}
+
+    steps:
+      - name: Join amd64 and arm64 into multi-arch tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for image in trustledger-core-app trustledger-risk-aml-service trustledger-web; do
+            ref="$prefix/$image"
+            docker buildx imagetools create -t "$ref:$TAG" -t "$ref:latest" "$ref:$TAG-amd64" "$ref:$TAG-arm64"
+            docker buildx imagetools inspect "$ref:$TAG" | grep -E '^Name|Platform'
+          done
+          docker logout ghcr.io
+
+  # Deploy the live demo (Day 33 F5, ADR 0024) on AWS: no SSH and no stored AWS keys. GitHub's OIDC token (this job
+  # only: id-token write) is exchanged for the short-lived role AWS_DEPLOY_ROLE_ARN, whose trust policy accepts only
+  # this repository's "demo" environment, and which may run only the SSM document TrustLedger-Deploy, with only this
+  # commit's SHA, on only the demo instance (infra/demo/aws). Then the smoke test runs against the public URL.
+  # Skipped until the repository variables DEMO_DOMAIN, AWS_DEPLOY_ROLE_ARN and DEMO_INSTANCE_ID exist
+  # (infra/demo/README.md). Not cancelled by a newer push (concurrency group below, workflow-level cancel is off on
+  # the default branch): a deploy stopped halfway would leave the stack between two releases.
+  deploy:
+    name: Deploy live demo
+    needs: manifests
+    if: vars.DEMO_DOMAIN != '' && vars.AWS_DEPLOY_ROLE_ARN != '' && vars.DEMO_INSTANCE_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: demo
+      url: https://${{ vars.DEMO_DOMAIN }}
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-demo
+      cancel-in-progress: false
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+      ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      INSTANCE_ID: ${{ vars.DEMO_INSTANCE_ID }}
+
+    steps:
+      - name: Checkout (for the smoke test)
+        uses: actions/checkout@v7
+
+      - name: Deploy through SSM Run Command
+        run: |
+          set -euo pipefail
+          # 1. GitHub OIDC token for audience sts.amazonaws.com -> temporary credentials of the deploy role.
+          oidc=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          echo "::add-mask::$oidc"
+          creds=$(aws sts assume-role-with-web-identity --role-arn "$ROLE_ARN" \
+            --role-session-name "github-$GITHUB_RUN_ID" --web-identity-token "$oidc" \
+            --query Credentials --output json)
+          AWS_ACCESS_KEY_ID=$(jq -r .AccessKeyId <<<"$creds")
+          AWS_SECRET_ACCESS_KEY=$(jq -r .SecretAccessKey <<<"$creds")
+          AWS_SESSION_TOKEN=$(jq -r .SessionToken <<<"$creds")
+          echo "::add-mask::$AWS_SECRET_ACCESS_KEY"
+          echo "::add-mask::$AWS_SESSION_TOKEN"
+          export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+
+          # 2. Run the deploy document with this commit's SHA on the demo instance.
+          command_id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name TrustLedger-Deploy \
+            --parameters "Tag=$GITHUB_SHA" --comment "GitHub run $GITHUB_RUN_ID" \
+            --query Command.CommandId --output text)
+          echo "SSM command $command_id"
+
+          # 3. Wait for it (deploy.sh waits up to 10 minutes for healthy containers; allow 25).
+          status=Pending
+          for _ in $(seq 1 150); do
+            sleep 10
+            status=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending)
+            case "$status" in Success|Failed|Cancelled|TimedOut) break ;; esac
+          done
+          echo "--- output on the instance ---"
+          aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text || true
+          [ "$status" = Success ] || { echo "::error::deploy on the instance ended with status $status"; exit 1; }
+
+      # One ₹1.00 transfer customer1 -> customer2 plus an idempotent replay (scripts/smoke.sh); the nightly reset
+      # restores the balances. The password is the public demo password (landing page).
+      - name: Smoke test against the public URL
+        env:
+          TRUSTLEDGER_API: https://${{ vars.DEMO_DOMAIN }}
+          TRUSTLEDGER_AML_API: https://${{ vars.DEMO_DOMAIN }}/aml-api
+          TRUSTLEDGER_KEYCLOAK: https://${{ vars.DEMO_DOMAIN }}/auth
+          TRUSTLEDGER_REALM: demo
+          SMOKE_CLIENT_ID: trustledger-smoke
+          SMOKE_PASSWORD: ${{ vars.DEMO_USER_PASSWORD }}
+          SMOKE_WAIT: "300"
+        run: scripts/smoke.sh

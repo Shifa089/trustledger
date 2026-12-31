@@ -24,6 +24,8 @@ public final class KeycloakTokens {
 
     public static final String DEV_CLIENT = "trustledger-dev";
     public static final String WEB_CLIENT = "trustledger-web";
+    /** Live demo realm only (infra/demo/keycloak/realm-demo.json): password grant for scripts/smoke.sh. */
+    public static final String SMOKE_CLIENT = "trustledger-smoke";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final HttpClient HTTP = HttpClient.newBuilder()
@@ -65,11 +67,26 @@ public final class KeycloakTokens {
                 "refresh_token", refreshToken));
     }
 
+    /** The bootstrap admin of the master realm (admin-cli), for reading a realm through the admin REST API. */
+    public static TokenResponse adminToken(KeycloakContainer kc) {
+        return post(kc.baseUrl() + "/realms/master/protocol/openid-connect/token", Map.of("grant_type", "password",
+                "client_id", "admin-cli", "username", KeycloakContainer.ADMIN_USERNAME,
+                "password", KeycloakContainer.ADMIN_PASSWORD));
+    }
+
     /** GET without following redirects. */
     public static HttpResponse<String> get(String url) {
+        return get(url, null);
+    }
+
+    /** GET with {@code Authorization: Bearer <token>} (none if null), without following redirects. */
+    public static HttpResponse<String> get(String url, String bearerToken) {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url)).GET();
+        if (bearerToken != null) {
+            request.header("Authorization", "Bearer " + bearerToken);
+        }
         try {
-            return HTTP.send(HttpRequest.newBuilder(URI.create(url)).GET().build(),
-                    HttpResponse.BodyHandlers.ofString());
+            return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {
             throw new IllegalStateException(e);
         } catch (InterruptedException e) {
@@ -99,7 +116,8 @@ public final class KeycloakTokens {
         }
     }
 
-    private static TokenResponse post(String url, Map<String, String> form) {
+    /** POST a form to a token endpoint. */
+    public static TokenResponse post(String url, Map<String, String> form) {
         String body = form.entrySet().stream()
                 .map(e -> enc(e.getKey()) + "=" + enc(e.getValue()))
                 .collect(Collectors.joining("&"));

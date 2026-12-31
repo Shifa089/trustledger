@@ -1,0 +1,48 @@
+# SSM Command document "TrustLedger-Deploy" (ADR 0024). The CI deploy role may run THIS document on THIS instance and
+# nothing else (github-deploy-policy.json), so CI can't send arbitrary shell commands: only a commit SHA, checked by
+# allowedPattern before anything runs.
+#
+# On the instance (as root): download the repository at that commit from GitHub (public repository, HTTPS), keep
+# only dev/infra/demo and dev/scripts in /opt/trustledger/releases/<sha>, then run that commit's deploy.sh, which
+# pulls the images ghcr.io/<owner>/trustledger-*:<sha> that CI pushed for the same commit.
+#
+# Create or update it (README step 7):
+#   aws ssm create-document --name TrustLedger-Deploy --document-type Command --document-format YAML \
+#     --content file://infra/demo/aws/ssm-deploy-document.yaml
+#   aws ssm update-document --name TrustLedger-Deploy --document-format YAML --document-version '$LATEST' \
+#     --content file://infra/demo/aws/ssm-deploy-document.yaml
+#   aws ssm update-document-default-version --name TrustLedger-Deploy --document-version <new version>
+#
+# The commands run with /bin/sh, so they are plain POSIX sh.
+schemaVersion: "2.2"
+description: "TrustLedger live demo: deploy one commit (images and infra/demo files of that commit)."
+parameters:
+  Tag:
+    type: String
+    description: "The 40-character commit SHA that CI built and pushed."
+    allowedPattern: "^[0-9a-f]{40}$"
+mainSteps:
+  - action: aws:runShellScript
+    name: deploy
+    precondition:
+      StringEquals: ["platformType", "Linux"]
+    inputs:
+      timeoutSeconds: "1500"
+      runCommand:
+        - set -eu
+        - tag='{{ Tag }}'
+        - home=/opt/trustledger
+        - rel="$home/releases/$tag"
+        - |
+          if [ ! -f "$rel/infra/demo/deploy.sh" ]; then
+            tmp=$(mktemp -d)
+            curl -fsSL --retry 3 -o "$tmp/source.tar.gz" "https://codeload.github.com/Shifa089/trustledger/tar.gz/$tag"
+            mkdir "$tmp/files"
+            tar -xzf "$tmp/source.tar.gz" -C "$tmp/files" --strip-components=2 --wildcards '*/dev/infra/demo/*' '*/dev/scripts/*'
+            mkdir -p "$home/releases"
+            rm -rf "$rel"
+            mv "$tmp/files" "$rel"
+            rm -rf "$tmp"
+            chmod +x "$rel/infra/demo/"*.sh "$rel/scripts/"*.sh
+          fi
+        - exec bash "$rel/infra/demo/deploy.sh" "$tag"

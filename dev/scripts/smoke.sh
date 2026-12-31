@@ -23,12 +23,17 @@
 #   TRUSTLEDGER_API       core-app base URL            (default http://localhost:8080)
 #   TRUSTLEDGER_AML_API   risk-aml-service base URL    (default http://localhost:8081)
 #   TRUSTLEDGER_KEYCLOAK  Keycloak base URL            (default http://localhost:8180)
+#   TRUSTLEDGER_REALM     Keycloak realm               (default trustledger)
 #   SMOKE_CLIENT_ID       Keycloak client for the password grant (default trustledger-dev)
 #   SMOKE_SENDER / SMOKE_RECIPIENT  test users        (default customer1 / customer2)
 #   SMOKE_PASSWORD        their password              (default TRUSTLEDGER_DEV_USER_PASSWORD)
 #   Example with the seeded load-test users (profile "perf", load-tests/README.md) instead:
 #     SMOKE_SENDER=perf001 SMOKE_RECIPIENT=perf002 SMOKE_CLIENT_ID=trustledger-perf \
 #       SMOKE_PASSWORD="$(sed -n 's/^TRUSTLEDGER_PERF_USER_PASSWORD=//p' .env)" scripts/smoke.sh
+#   Against the live demo (infra/demo; CI's deploy job does the same after every deploy):
+#     TRUSTLEDGER_API=https://<domain> TRUSTLEDGER_AML_API=https://<domain>/aml-api \
+#       TRUSTLEDGER_KEYCLOAK=https://<domain>/auth TRUSTLEDGER_REALM=demo SMOKE_CLIENT_ID=trustledger-smoke \
+#       SMOKE_PASSWORD=<the public demo password> scripts/smoke.sh
 #   SMOKE_AMOUNT          rupees, two decimals         (default 1.00)
 #   SMOKE_WAIT            seconds to wait for health   (default 120)
 # Plain http is accepted only for localhost/127.0.0.1: a password grant over http elsewhere would send the test
@@ -39,6 +44,7 @@ set -euo pipefail
 API="${TRUSTLEDGER_API:-http://localhost:8080}"
 AML_API="${TRUSTLEDGER_AML_API:-http://localhost:8081}"
 KEYCLOAK="${TRUSTLEDGER_KEYCLOAK:-http://localhost:8180}"
+REALM="${TRUSTLEDGER_REALM:-trustledger}"
 CLIENT_ID="${SMOKE_CLIENT_ID:-trustledger-dev}"
 SENDER="${SMOKE_SENDER:-customer1}"
 RECIPIENT="${SMOKE_RECIPIENT:-customer2}"
@@ -104,7 +110,7 @@ wait_for_health() {
 }
 
 token_for() {
-    http "$KEYCLOAK/realms/trustledger/protocol/openid-connect/token" \
+    http "$KEYCLOAK/realms/$REALM/protocol/openid-connect/token" \
         -d grant_type=password -d "client_id=$CLIENT_ID" -d "username=$1" \
         --data-urlencode "password=$PASSWORD" || die "Keycloak not reachable"
     local token
@@ -127,9 +133,9 @@ main() {
     # 1. Health
     wait_for_health core-app "$API"
     wait_for_health risk-aml-service "$AML_API"
-    http "$KEYCLOAK/realms/trustledger/.well-known/openid-configuration" || die "Keycloak not reachable"
+    http "$KEYCLOAK/realms/$REALM/.well-known/openid-configuration" || die "Keycloak not reachable"
     [[ "$STATUS" == "200" ]] || die "Keycloak realm discovery -> HTTP $STATUS"
-    ok "Keycloak realm trustledger discoverable"
+    ok "Keycloak realm $REALM discoverable"
 
     # 2. Tokens
     local sender_token recipient_token

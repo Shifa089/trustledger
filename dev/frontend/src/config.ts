@@ -9,6 +9,19 @@ export interface AppConfig {
   oidcClientId: string
   githubUrl: string | undefined
   videoUrl: string | undefined
+  /** The live demo's shared password of the demo users, shown on the landing page (public by design); unset locally. */
+  demoPassword: string | undefined
+}
+
+/**
+ * A value starting with "/" is a path on the site that serves the app: the live demo (infra/demo/Caddyfile) puts the
+ * app, both APIs and Keycloak behind one domain, so its build uses "/", "/aml-api" and "/auth/realms/demo", and the
+ * same image works on any domain. Absolute URLs are kept as they are. Trailing slashes are dropped, so "/" becomes
+ * the origin itself.
+ */
+export function absoluteUrl(value: string, origin: string): string {
+  const url = value.startsWith('/') ? origin + value : value
+  return url.replace(/\/+$/, '')
 }
 
 /**
@@ -28,7 +41,7 @@ function required(name: string, value: string | undefined): string {
   if (resolved === undefined) {
     throw new Error(`${name} is not set; copy frontend/.env.example to frontend/.env.local`)
   }
-  return resolved.trim().replace(/\/+$/, '')
+  return absoluteUrl(resolved.trim(), window.location.origin)
 }
 
 function optional(value: string | undefined): string | undefined {
@@ -42,4 +55,5 @@ export const config: AppConfig = {
   oidcClientId: required('VITE_OIDC_CLIENT_ID', import.meta.env.VITE_OIDC_CLIENT_ID),
   githubUrl: optional(import.meta.env.VITE_GITHUB_URL),
   videoUrl: optional(import.meta.env.VITE_VIDEO_URL),
+  demoPassword: optional(import.meta.env.VITE_DEMO_PASSWORD),
 }
