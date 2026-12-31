@@ -3,8 +3,8 @@
 **A regulated digital wallet with a double-entry ledger, KYC, AML monitoring and a tamper-evident audit trail.**
 Customers complete KYC, add money through Razorpay, and send it to each other. Every rupee is a balanced, append-only
 journal entry. Two different compliance officers approve each full KYC. A separate AML service watches every money
-movement over Kafka and freezes a wallet on its own when a high-risk rule fires. Every action lands in a SHA-256
-hash chain that an auditor can verify. Java 25 and Spring Boot 4: a modular monolith (Spring Modulith) plus one
+movement over Kafka and freezes a wallet on its own when a high-risk rule fires. Money movements, wallet changes and
+officer decisions in core-app land in a SHA-256 hash chain that an auditor can verify. Java 25 and Spring Boot 4: a modular monolith (Spring Modulith) plus one
 event-driven microservice, with all tests running against real infrastructure in containers.
 
 > Portfolio project. All users and data are fake, and payments use Razorpay **test mode** only.
@@ -12,7 +12,8 @@ event-driven microservice, with all tests running against real infrastructure in
 ## 1. Demo
 
 - **Demo video (5 minutes):** _link coming_. The script is ready: [docs/demo-script.md](docs/demo-script.md).
-- **Live URL:** none yet. The AWS deployment is not built ([Not yet built](#not-yet-built)).
+- **Live URL:** none yet. The deployment to AWS is built and tested in CI, but not live
+  ([ADR 0024](docs/adr/0024-live-demo-on-one-ec2-instance.md), [setup](infra/demo/README.md)).
 - **Try it locally in three commands:** [section 7](#7-run-locally-in-3-commands), then the request tour
   [http/demo.http](http/demo.http).
 
@@ -82,7 +83,7 @@ else.
 | **Maker-checker** | Four-eyes principle for KYC approval | Officer A verifies, a **different** officer B approves. Enforced in code and by a database check | `ComplianceKycIT` |
 | **AML monitoring** | PMLA: transaction monitoring and suspicious transaction reports (STR) | R1 velocity (>5 transfers in 10 min), R2 structuring (3+ of ₹45,000–49,999.99 in 24 h), R3 large amount (≥ ₹1,00,000), R4 fan-out (10+ recipients in 24 h). HIGH alerts **freeze the wallet automatically**. Cases: OPEN → INVESTIGATING → closed as false positive or ESCALATED with an STR CSV export | `*RuleTest`, `RuleEngineIT`, `AccountFreezeRequestedConsumerIT` |
 | **Freeze** | Regulator or compliance hold | Officers freeze and unfreeze with a reason. A frozen wallet can't send, receive or top up | `WalletAuditedActionsIT` |
-| **Audit trail** | Regulatory record keeping | Every state change and every officer or admin action writes a SHA-256 **hash-chained**, append-only row. `/audit/verify` finds the first broken link | `AuditTrailIT`, `AuditApiIT` |
+| **Audit trail** | Regulatory record keeping | Money movements, wallet and KYC level changes, erasures, and every officer or admin action in core-app write a SHA-256 **hash-chained**, append-only row. AML case actions and some customer steps (consent, KYC submission) are not in it yet. `/audit/verify` finds the first broken link | `AuditTrailIT`, `AuditApiIT` |
 | **Data protection (DPDP Act 2023)** | Consent, minimisation, access and erasure rights | Versioned consent history. PAN, DOB, address, phone, e-mail **AES-256-GCM encrypted** with HMAC blind indexes, masked in every response and log. Data export (JSON in S3, presigned link). **Erasure** removes personal data but keeps the ledger, transfers and audit trail; KYC records stay for the 5-year PMLA retention | `ErasureIT`, `ConsentsIT` |
 | **PCI DSS scope** | Card data handling | **Out of scope by design:** card details are entered only in Razorpay Checkout and never reach our servers. We store order and payment IDs | Architecture (no card fields anywhere) |
 | **Payment integrity** | Gateway notifications must be authentic | Webhooks are verified by HMAC-SHA256 over the raw body in constant time, stored, and de-duplicated by event ID | `RazorpayWebhookControllerIT`, `TopupWebhookSettlementIT` |
@@ -125,7 +126,7 @@ else.
 | Observability | OpenTelemetry over OTLP, Grafana LGTM (Tempo, Loki, Prometheus) |
 | Tests | JUnit 5, AssertJ, Mockito, Testcontainers, WireMock, ArchUnit, JaCoCo, k6 |
 | Web app | React 19, TypeScript (strict), Vite, React Router, TanStack Query, Tailwind + shadcn/ui, react-oidc-context (PKCE); Vitest, MSW, Playwright |
-| Delivery | Multi-stage Dockerfiles, GitHub Actions (verify, Trivy, gitleaks, frontend, image build) |
+| Delivery | Multi-stage Dockerfiles, GitHub Actions (verify, Trivy, gitleaks, frontend, multi-arch images on GHCR, deploy through SSM) |
 
 ## 6. Repository map
 
@@ -135,11 +136,11 @@ else.
 | [risk-aml-service/](risk-aml-service/) | The AML service |
 | [frontend/](frontend/) | The web app (React + TypeScript, Day 29+) |
 | [event-contracts/](event-contracts/) | Kafka contracts (`…V1` records) |
-| [infra/](infra/) | Docker Compose, the Keycloak realm, the Grafana dashboard |
+| [infra/](infra/) | Docker Compose, the Keycloak realm, the Grafana dashboard, the [live demo setup](infra/demo/README.md) |
 | [http/](http/) | Request collection for **every** endpoint ([index](http/README.md)) |
-| [scripts/](scripts/) | `smoke.sh`, AML demo helper |
+| [scripts/](scripts/) | `smoke.sh`, AML demo helper, demo reset, link check |
 | [load-tests/](load-tests/) | k6 load test and perf users |
-| [docs/](docs/) | [Spec](docs/SPEC.md), [ADRs](docs/adr/), [performance](docs/perf.md), [security checklist](docs/security-checklist.md), [AML demo](docs/aml-demo.md), [Razorpay end-to-end test](docs/e2e-razorpay.md) |
+| [docs/](docs/) | [Spec](docs/SPEC.md), [ADRs](docs/adr/), [performance](docs/perf.md), [security checklist](docs/security-checklist.md), [AML demo](docs/aml-demo.md), [Razorpay end-to-end test](docs/e2e-razorpay.md), [development journal](docs/journal/) |
 
 ## 7. Run locally in 3 commands
 
@@ -293,6 +294,7 @@ request in [http/](http/)), `DemoSeederIT` (the demo seed is ledger-backed and i
 | [0021](docs/adr/0021-ci-dependency-and-secret-scanning.md) | Trivy and gitleaks in CI, pinned by image digest |
 | [0022](docs/adr/0022-container-images.md) | Multi-stage Dockerfiles, layered jar, non-root, images built in CI |
 | [0023](docs/adr/0023-frontend-stack.md) | React web app: OIDC Authorization Code + PKCE, tokens in memory, one API client |
+| [0024](docs/adr/0024-live-demo-on-one-ec2-instance.md) | Live demo on one EC2 instance: Docker Compose behind Caddy, images on GHCR, deploy by SSM |
 
 ADRs 0001–0009 were checked against the code on 2026-11-23. Each ends with a "Code check" note that names what
 still differs.
@@ -301,8 +303,8 @@ still differs.
 
 Deliberately cut or postponed, in the order SPEC §12 says to cut them:
 
-- **AWS deployment** (second half of M14): ECR push, ECS/RDS/MSK, KMS envelope encryption for the field key, a
-  live URL. CI builds the images but pushes nowhere.
+- **A live URL.** The demo deployment (one EC2 instance, ADR 0024) is built but not switched on. The production-style
+  AWS setup (ECS, RDS, MSK, KMS envelope encryption for the field key) is not built.
 - **PDF statements** (FR-S-2, `GET /wallets/me/statements/{yyyy-MM}`): history exists, the PDF doesn't (404).
 - **Hibernate Envers** entity history (M10). The hash-chained audit trail covers who changed what; Envers would add
   full row versions.

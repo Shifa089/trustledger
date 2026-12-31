@@ -197,7 +197,7 @@ jobs:
   # Caddyfile is valid for the Caddy version of the web image, the shell scripts pass shellcheck, the JSON files parse
   # and the SSM document's shell is valid POSIX sh. Nothing here talks to AWS.
   demo-config:
-    name: Live demo config (compose, Caddyfile, scripts)
+    name: Live demo config, scripts and README links
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -216,6 +216,9 @@ jobs:
           docker run --rm -e DEMO_DOMAIN=demo.example.com -e ACME_EMAIL=ci@example.com \
             -v "$PWD/infra/demo/Caddyfile:/etc/caddy/Caddyfile:ro" \
             "$caddy_image" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Links in the READMEs
+        run: node scripts/check-links.mjs README.md ../README.md
 
       - name: shellcheck
         run: shellcheck infra/demo/*.sh infra/demo/postgres/*.sh scripts/reset-demo.sh scripts/smoke.sh
