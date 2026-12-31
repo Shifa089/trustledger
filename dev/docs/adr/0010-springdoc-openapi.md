@@ -25,7 +25,7 @@ response records, and the ProblemDetail error format.
 
 Use **springdoc-openapi 3.2.0**, version managed once in the parent POM (`springdoc.version`).
 
-- 3.2.0 is built against Spring Boot 4.1.2, the version this project uses.
+- 3.2.0 is built against Spring Boot 4.1.2; the project now uses 4.1.4 (same 4.1 line).
 - It understands Spring Framework 7 API versioning: a mapping with `version = "1"` under the
   `/api/v{version}` prefix is documented as `/api/v1/...` (verified by `ApiVersioningIT`).
 - `OpenApiConfig` declares one HTTP bearer (JWT) scheme `bearerAuth` and applies it globally.
