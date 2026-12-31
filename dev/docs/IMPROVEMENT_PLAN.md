@@ -57,7 +57,7 @@ last commit to the backend sources.
 | Audit chain verification | OK, 33,661 events |
 
 **Not tested:** the AWS deployment, Grafana, a payment completed inside Checkout, a screen reader or an automated
-accessibility scan, other browsers, `./mvnw verify`, and a new load test. `day33_changes.md` says the full `verify` was
+accessibility scan, other browsers, `./mvnw verify`, and a new load test. `docs/journal/day33_changes.md` says the full `verify` was
 not completed for Day 33, so run it before merging that branch.
 
 **Local data changed by the test:** customer1 now has three extra ₹46,000 top-ups, sent ₹250 and ₹50,000 to customer2,
