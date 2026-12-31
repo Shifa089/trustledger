@@ -43,6 +43,7 @@ class AuditCoverageIT {
             Map.entry("POST /api/v1/compliance/kyc-cases/{id}/approve", List.of(AuditAction.KYC_CASE_APPROVE,
                     AuditAction.KYC_LEVEL_UPGRADED)),
             Map.entry("POST /api/v1/compliance/kyc-cases/{id}/reject", List.of(AuditAction.KYC_CASE_REJECT)),
+            Map.entry("POST /api/v1/compliance/kyc-cases/{id}/reveal", List.of(AuditAction.KYC_IDENTITY_REVEALED)),
             Map.entry("GET /api/v1/compliance/kyc-cases/{id}/documents/{docId}",
                     List.of(AuditAction.KYC_DOCUMENT_VIEW)),
             Map.entry("POST /api/v1/compliance/wallets/{id}/freeze", List.of(AuditAction.WALLET_FREEZE,

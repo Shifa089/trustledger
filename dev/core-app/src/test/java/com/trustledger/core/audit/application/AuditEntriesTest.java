@@ -8,6 +8,7 @@ import com.trustledger.core.audit.domain.AuditEntityType;
 import com.trustledger.core.audit.domain.AuditEntry;
 import com.trustledger.core.identity.ConsentRecorded;
 import com.trustledger.core.kyc.KycDocumentUploaded;
+import com.trustledger.core.kyc.KycIdentityRevealed;
 import com.trustledger.core.kyc.KycLevel;
 import com.trustledger.core.kyc.KycLevelUpgraded;
 import com.trustledger.core.kyc.KycSubmitted;
@@ -116,6 +117,14 @@ class AuditEntriesTest {
         assertThat(submitted.after()).isEqualTo(Map.of("userId", b.toString(), "level", "FULL"));
         is(uploaded, AuditAction.KYC_DOCUMENT_UPLOADED, AuditEntityType.KYC_DOCUMENT, c);
         assertThat(uploaded.after()).isEqualTo(Map.of("caseId", a.toString(), "documentType", "PAN_CARD"));
+    }
+
+    @Test
+    void kycIdentityRevealedNamesTheCaseAndCustomerOnly() {
+        AuditEntry entry = AuditEntries.of(new KycIdentityRevealed(a, b));
+
+        is(entry, AuditAction.KYC_IDENTITY_REVEALED, AuditEntityType.KYC_CASE, a);
+        assertThat(entry.after()).isEqualTo(Map.of("userId", b.toString()));
     }
 
     @Test

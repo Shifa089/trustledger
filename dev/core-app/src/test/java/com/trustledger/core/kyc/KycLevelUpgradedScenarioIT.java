@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.trustledger.core.ApiMockMvc;
+import com.trustledger.core.TestConsents;
 import com.trustledger.core.TestcontainersConfiguration;
+import com.trustledger.core.identity.application.ConsentService;
 import com.trustledger.core.identity.application.TokenIdentity;
 import com.trustledger.core.identity.application.UserProvisioningService;
 import com.trustledger.core.kyc.application.FullKycService;
@@ -12,8 +14,8 @@ import com.trustledger.core.kyc.application.KycDocumentService;
 import com.trustledger.core.kyc.application.KycReviewService;
 import com.trustledger.core.kyc.application.MinKycCommand;
 import com.trustledger.core.kyc.application.MinKycService;
-import com.trustledger.core.shared.TrustLedgerException;
 import com.trustledger.core.kyc.domain.DocumentType;
+import com.trustledger.core.shared.TrustLedgerException;
 import java.time.LocalDate;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -35,6 +37,9 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 @EnableScenarios
 @RecordApplicationEvents
 class KycLevelUpgradedScenarioIT {
+
+    @Autowired
+    ConsentService consents;
 
     @Autowired
     MinKycService minKyc;
@@ -111,7 +116,9 @@ class KycLevelUpgradedScenarioIT {
     }
 
     private UUID newUser() {
-        return provisioning.ensureUser(new TokenIdentity(ApiMockMvc.newSubject(), null, "Scenario User"));
+        UUID userId = provisioning.ensureUser(new TokenIdentity(ApiMockMvc.newSubject(), null, "Scenario User"));
+        TestConsents.accept(consents, userId);
+        return userId;
     }
 
     private static MinKycCommand command(UUID userId, LocalDate dob) {

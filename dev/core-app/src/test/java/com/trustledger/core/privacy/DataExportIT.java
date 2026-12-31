@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import com.trustledger.core.ApiMockMvc;
+import com.trustledger.core.TestConsents;
 import com.trustledger.core.TestcontainersConfiguration;
 import com.trustledger.core.identity.IdentityApi;
 import com.trustledger.core.identity.application.TokenIdentity;
@@ -65,7 +66,6 @@ class DataExportIT {
 
     private static final String PAN = "ABCPX9876K";
     private static final String DOB = "1991-04-17";
-    private static final String V = "2026-11-01"; // policy versions in application.yml
 
     @Autowired
     WebApplicationContext context;
@@ -113,7 +113,7 @@ class DataExportIT {
     void exportsProfileConsentsKycWalletTransfersAndTopupsAsJsonBehindATenMinuteLink() throws Exception {
         // The customer: consents, minimum KYC over HTTP (the wallet follows asynchronously), then money in.
         String phone = randomPhone();
-        consent();
+        TestConsents.accept(mvc, subject);
         mvc.perform(post("/api/v1/kyc/min").with(customer(subject)).contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"fullName":"Export Test Person","dateOfBirth":"%s","mobile":"%s","pan":"%s"}"""
@@ -279,14 +279,6 @@ class DataExportIT {
     // --- helpers ---
 
     record Sender(UUID userId, UUID walletId) {
-    }
-
-    private void consent() throws Exception {
-        mvc.perform(post("/api/v1/me/consents").with(customer(subject)).contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                        {"consents":[{"purpose":"TERMS","policyVersion":"%s","granted":true},
-                                     {"purpose":"PRIVACY","policyVersion":"%s","granted":true}]}""".formatted(V, V)))
-                .andExpect(status().isCreated());
     }
 
     /** Waits for the asynchronous wallet creation and ledger link that follow minimum KYC. */

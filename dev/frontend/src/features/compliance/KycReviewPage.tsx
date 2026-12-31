@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatDateTime } from '@/lib/dates'
 import { DOCUMENT_LABELS } from '../kyc/documents'
+import { IdentityCard } from './IdentityCard'
 import { DocumentViewer } from './DocumentViewer'
 
 /** KycCase.MAX_REASON_LENGTH. */
@@ -111,6 +112,8 @@ export function KycReviewPage() {
         </Card>
       </div>
 
+      <IdentityCard key={c.id} kycCase={c} />
+
       <Card>
         <CardHeader>
           <CardTitle>Documents</CardTitle>
@@ -158,9 +161,11 @@ export function KycReviewPage() {
           <CardHeader>
             <CardTitle>Decision</CardTitle>
             <CardDescription>
-              {c.status === 'SUBMITTED'
-                ? 'Maker step: verify that the documents match the details, or reject with a reason.'
-                : 'Checker step: approve (only an officer who did not verify), or reject with a reason.'}
+              {c.status === 'SUBMITTED' && c.missingDocuments.length > 0
+                ? `Waiting for documents: ${c.missingDocuments.map((type) => DOCUMENT_LABELS[type]).join(', ')}. The case can't be verified yet, but you can reject it.`
+                : c.status === 'SUBMITTED'
+                  ? 'Maker step: verify that the documents match the details, or reject with a reason.'
+                  : 'Checker step: approve (only an officer who did not verify), or reject with a reason.'}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -183,7 +188,7 @@ export function KycReviewPage() {
               <div className="flex flex-wrap gap-2">
                 {c.status === 'SUBMITTED' ? (
                   <Button
-                    disabled={decision.isPending}
+                    disabled={decision.isPending || c.missingDocuments.length > 0}
                     onClick={() => {
                       void decide({ action: 'verify' }).catch(() => undefined)
                     }}

@@ -1,5 +1,6 @@
 package com.trustledger.core.shared.demo;
 
+import com.trustledger.core.shared.seed.SeedConsentVersions;
 import java.time.Clock;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -15,12 +16,13 @@ import org.springframework.transaction.PlatformTransactionManager;
  */
 @Configuration(proxyBeanMethods = false)
 @Profile("demo")
-@EnableConfigurationProperties(DemoSeedProperties.class)
+@EnableConfigurationProperties({DemoSeedProperties.class, SeedConsentVersions.class})
 class DemoSeedConfig {
 
     @Bean
-    DemoSeeder demoSeeder(JdbcTemplate jdbc, PlatformTransactionManager transactions, Clock clock) {
-        return new DemoSeeder(jdbc, transactions, clock);
+    DemoSeeder demoSeeder(JdbcTemplate jdbc, PlatformTransactionManager transactions, Clock clock,
+            SeedConsentVersions consents) {
+        return new DemoSeeder(jdbc, transactions, clock, consents);
     }
 
     @Bean

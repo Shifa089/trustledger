@@ -16,6 +16,7 @@ class ErrorCodeTest {
             "UNAUTHENTICATED, 401",
             "ACCESS_DENIED, 403",
             "KYC_REQUIRED, 403",
+            "CONSENT_REQUIRED, 403",
             "NOT_FOUND, 404",
             "REQUEST_IN_PROGRESS, 409",
             "MAKER_CHECKER_VIOLATION, 409",

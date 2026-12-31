@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { acceptPolicies } from './stack'
 
 /**
  * Day 30 check: a new demo customer completes minimum KYC and sees a wallet. Runs against the local stack
@@ -37,6 +38,8 @@ test.describe('@stack onboarding', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'KYC' })).toBeVisible()
     await expect(page.getByText('Use fake data, this is a demo')).toBeVisible()
     await page.getByRole('link', { name: 'Start minimum KYC' }).click()
+
+    await acceptPolicies(page)
 
     // Keyboard only: focus the first field, then Tab between labelled fields and submit with Enter.
     await page.getByLabel('Full name').focus()

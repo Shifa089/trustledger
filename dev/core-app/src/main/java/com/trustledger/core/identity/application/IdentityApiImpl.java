@@ -27,14 +27,16 @@ class IdentityApiImpl implements IdentityApi {
     private final UserRepository users;
     private final ConsentRepository consents;
     private final UserProvisioningService provisioning;
+    private final ConsentService consentService;
     private final BlindIndex blindIndex;
     private final Clock clock;
 
     IdentityApiImpl(UserRepository users, ConsentRepository consents, UserProvisioningService provisioning,
-            BlindIndex blindIndex, Clock clock) {
+            ConsentService consentService, BlindIndex blindIndex, Clock clock) {
         this.users = users;
         this.consents = consents;
         this.provisioning = provisioning;
+        this.consentService = consentService;
         this.blindIndex = blindIndex;
         this.clock = clock;
     }
@@ -51,6 +53,11 @@ class IdentityApiImpl implements IdentityApi {
     @Override
     public UUID ensureUserId(String keycloakSubject) {
         return provisioning.ensureUser(new TokenIdentity(keycloakSubject, null, null));
+    }
+
+    @Override
+    public boolean hasRequiredConsents(UUID userId) {
+        return consentService.current(userId).requiredGiven();
     }
 
     @Override

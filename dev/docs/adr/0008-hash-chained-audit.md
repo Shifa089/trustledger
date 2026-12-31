@@ -208,6 +208,14 @@ Alternative: a second hash chain inside risk-aml-service. Atomic there, but audi
 and no single order of events. **Limits:** AML rows arrive a moment later instead of atomically, they carry no IP or
 user agent (the contract stays minimal), and *refused* AML requests are not recorded.
 
+## WP3 addendum (2026-12-31): revealing identity details fails closed
+
+An officer reviewing a KYC case may reveal the customer's name, date of birth and PAN. That row
+(`KYC_IDENTITY_REVEALED`) is written like a domain fact (section 2), not by the `@Audited` aspect (section 4): the
+aspect writes after the call and only logs a failed write, which is right for a change that already happened but wrong
+for personal data that is about to leave the service. Here no row means no reveal. The cost: a *refused* reveal (case
+already decided) leaves no row, because nothing was shown.
+
 ## Code check (2026-11-23, Day 25 B, M16)
 
 Matches the code: `CanonicalJson`, the advisory lock key `0x544C_5F41_5544_4954` ("TL_AUDIT") in

@@ -76,14 +76,14 @@ TrustLedger is a prepaid digital wallet: customers complete KYC, add money throu
 
 - FR-ID-1: Users register and log in through Keycloak (OIDC). The API never handles passwords.
 - FR-ID-2: On a user's first authenticated request, create their `users` row from the JWT (just-in-time provisioning).
-- FR-ID-3: Record consent for TERMS and PRIVACY (required) and MARKETING (optional) with policy version, time and IP. Users can withdraw MARKETING.
+- FR-ID-3: Record consent for TERMS and PRIVACY (required) and MARKETING (optional) with policy version, time and IP. Users can withdraw MARKETING. Without the current TERMS and PRIVACY versions, minimum KYC is refused (`CONSENT_REQUIRED`).
 - FR-ID-4: Keycloak requires OTP (MFA) for COMPLIANCE\_OFFICER and ADMIN users.
 
 *KYC*
 
 - FR-KYC-1: Minimum KYC: name, date of birth, mobile number, PAN. Valid formats move the case to MIN\_KYC automatically (OTP check is simulated).
 - FR-KYC-2: Full KYC: address plus document uploads (PDF/JPG/PNG, at most 5 MB each) stored in S3. The case moves to SUBMITTED.
-- FR-KYC-3: Maker-checker: officer A verifies (SUBMITTED → VERIFIED), a different officer B approves (VERIFIED → APPROVED). Either can reject with a reason.
+- FR-KYC-3: Maker-checker: officer A verifies (SUBMITTED → VERIFIED), a different officer B approves (VERIFIED → APPROVED). Either can reject with a reason. The officer sees the customer's name, date of birth and PAN masked, and can reveal them while the case is under review; every reveal is audited.
 - FR-KYC-4: Approval publishes `KycLevelUpgraded` (MIN or FULL).
 
 *Wallet*
@@ -292,12 +292,13 @@ All endpoints sit under `/api/v1` (path versioning configured with Spring Framew
 | --- | --- | --- | --- |
 | GET | `/me` | Any | Profile; creates the user row on first call |
 | GET, POST | `/me/consents` | CUSTOMER | Read or record consent |
-| POST | `/kyc/min` | CUSTOMER | Minimum KYC |
+| POST | `/kyc/min` | CUSTOMER | Minimum KYC; 403 `CONSENT_REQUIRED` before the current policies are accepted |
 | POST | `/kyc/full` | CUSTOMER | Full KYC details; returns case ID |
 | POST | `/kyc/cases/{id}/documents` | CUSTOMER (owner) | Multipart `file` + `type`; only while SUBMITTED; another user's case is 404 |
 | GET | `/kyc/me` | CUSTOMER | Own KYC status |
-| GET | `/compliance/kyc-cases?status=&page=&size=` | COMPLIANCE\_OFFICER | Paginated queue of FULL cases, oldest first; no personal data |
-| GET | `/compliance/kyc-cases/{id}` | COMPLIANCE\_OFFICER | Case detail: address and document metadata |
+| GET | `/compliance/kyc-cases?status=&documents=&page=&size=` | COMPLIANCE\_OFFICER | Paginated queue of FULL cases, oldest first; no personal data. `documents`: COMPLETE (every required document is there) or WAITING |
+| GET | `/compliance/kyc-cases/{id}` | COMPLIANCE\_OFFICER | Case detail: address, masked identity, document metadata and missing document types |
+| POST | `/compliance/kyc-cases/{id}/reveal` | COMPLIANCE\_OFFICER | Name, date of birth and PAN in clear; only SUBMITTED or VERIFIED cases; `no-store`; audited in the same transaction |
 | POST | `/compliance/kyc-cases/{id}/verify` | COMPLIANCE\_OFFICER | Maker step; needs every required document type |
 | POST | `/compliance/kyc-cases/{id}/approve` | COMPLIANCE\_OFFICER | Checker step; must differ from the maker |
 | POST | `/compliance/kyc-cases/{id}/reject` | COMPLIANCE\_OFFICER | Reason required |
@@ -357,7 +358,7 @@ All endpoints sit under `/api/v1` (path versioning configured with Spring Framew
 | --- | --- |
 | VALIDATION\_FAILED (with a `violations` list) | 400 |
 | WEBHOOK\_SIGNATURE\_INVALID (webhook HMAC does not match the raw body) | 400 |
-| UNAUTHENTICATED / ACCESS\_DENIED / KYC\_REQUIRED | 401 / 403 / 403 |
+| UNAUTHENTICATED / ACCESS\_DENIED / KYC\_REQUIRED / CONSENT\_REQUIRED | 401 / 403 / 403 / 403 |
 | NOT\_FOUND | 404 |
 | REQUEST\_IN\_PROGRESS / MAKER\_CHECKER\_VIOLATION / WALLET\_FROZEN | 409 |
 | INVALID\_STATE\_TRANSITION / KYC\_ALREADY\_SUBMITTED / KYC\_DOCUMENTS\_MISSING / CONCURRENT\_MODIFICATION | 409 |

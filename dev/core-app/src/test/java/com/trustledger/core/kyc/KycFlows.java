@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.trustledger.core.TestConsents;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -42,8 +43,9 @@ final class KycFlows {
         return token(subject, "officer@example.test", "Test Officer", "COMPLIANCE_OFFICER");
     }
 
-    /** A customer with approved minimum KYC (required before full KYC). */
+    /** A customer who accepted the policies and has approved minimum KYC (required before full KYC). */
     void minKyc(String subject) throws Exception {
+        TestConsents.accept(mvc, subject);
         String phone = "7" + String.format("%09d", ThreadLocalRandom.current().nextInt(1_000_000_000));
         String json = """
                 {"fullName":"Kyc Full Person","dateOfBirth":"1990-06-01","mobile":"%s","pan":"ABCPE1234F"}"""

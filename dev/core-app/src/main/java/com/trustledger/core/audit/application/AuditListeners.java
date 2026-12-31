@@ -4,6 +4,7 @@ import com.trustledger.core.audit.domain.AuditContext;
 import com.trustledger.core.audit.domain.AuditEntry;
 import com.trustledger.core.identity.ConsentRecorded;
 import com.trustledger.core.kyc.KycDocumentUploaded;
+import com.trustledger.core.kyc.KycIdentityRevealed;
 import com.trustledger.core.kyc.KycLevelUpgraded;
 import com.trustledger.core.kyc.KycSubmitted;
 import com.trustledger.core.payments.TopupCaptured;
@@ -109,6 +110,12 @@ class AuditListeners {
     @Order(Ordered.LOWEST_PRECEDENCE)
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
     void on(KycDocumentUploaded event) {
+        write(AuditEntries.of(event), null);
+    }
+
+    @Order(Ordered.LOWEST_PRECEDENCE)
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+    void on(KycIdentityRevealed event) {
         write(AuditEntries.of(event), null);
     }
 

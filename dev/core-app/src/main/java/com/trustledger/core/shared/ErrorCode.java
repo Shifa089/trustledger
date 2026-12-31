@@ -14,6 +14,8 @@ public enum ErrorCode {
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "Authentication required"),
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "Access denied"),
     KYC_REQUIRED(HttpStatus.FORBIDDEN, "KYC required"),
+    /** FR-ID-3: KYC needs the current TERMS and PRIVACY versions accepted first (POST /me/consents). */
+    CONSENT_REQUIRED(HttpStatus.FORBIDDEN, "Consent required"),
     NOT_FOUND(HttpStatus.NOT_FOUND, "Not found"),
     REQUEST_IN_PROGRESS(HttpStatus.CONFLICT, "Request in progress"),
     MAKER_CHECKER_VIOLATION(HttpStatus.CONFLICT, "Maker-checker violation"),

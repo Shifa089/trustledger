@@ -50,6 +50,7 @@ class MinKycServiceTest {
     void setUp() {
         service = new MinKycService(cases, identity, blindIndex, events, new KycProperties(18),
                 Clock.fixed(NOW, ZoneOffset.UTC));
+        when(identity.hasRequiredConsents(USER)).thenReturn(true);
         when(blindIndex.value("pan", "ABCPE1234F")).thenReturn("h".repeat(64));
         when(cases.saveAndFlush(any())).thenAnswer(call -> {
             // JPA assigns the UUIDv7 on persist; the mock does the same.
@@ -88,13 +89,28 @@ class MinKycServiceTest {
         verify(events).publishEvent(new KycLevelUpgraded(USER, KycLevel.MIN));
     }
 
+    /** FR-ID-3: checked before anything is stored or even validated against the person's data. */
+    @Test
+    void withoutTheRequiredConsentsNothingIsStored() {
+        when(identity.hasRequiredConsents(USER)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.submit(command(LocalDate.of(1995, 4, 15))))
+                .isInstanceOfSatisfying(TrustLedgerException.class,
+                        e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.CONSENT_REQUIRED));
+
+        verify(identity, never()).recordVerifiedPhone(any(), any());
+        verify(cases, never()).saveAndFlush(any());
+        verifyNoInteractions(events, blindIndex);
+    }
+
     @Test
     void tooYoungWritesNothing() {
         assertThatThrownBy(() -> service.submit(command(LocalDate.of(2008, 11, 16))))
                 .isInstanceOfSatisfying(TrustLedgerException.class,
                         e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.AGE_REQUIREMENT_NOT_MET));
 
-        verifyNoInteractions(identity, events);
+        verify(identity, never()).recordVerifiedPhone(any(), any());
+        verifyNoInteractions(events);
         verify(cases, never()).saveAndFlush(any());
     }
 

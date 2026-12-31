@@ -3,7 +3,9 @@ package com.trustledger.core.wallet;
 import static com.trustledger.core.Eventually.eventually;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.trustledger.core.TestConsents;
 import com.trustledger.core.TestcontainersConfiguration;
+import com.trustledger.core.identity.application.ConsentService;
 import com.trustledger.core.kyc.KycLevel;
 import com.trustledger.core.kyc.KycLevelUpgraded;
 import com.trustledger.core.kyc.application.FullKycService;
@@ -49,6 +51,9 @@ class WalletCreationScenarioIT {
 
     @Autowired
     WalletApi wallets;
+
+    @Autowired
+    ConsentService consents;
 
     @Autowired
     MinKycService minKyc;
@@ -220,7 +225,9 @@ class WalletCreationScenarioIT {
                 Integer.class, "%" + userId + "%");
     }
 
-    private static MinKycCommand minCommand(UUID userId) {
+    /** A command from a customer who accepted the policies (FR-ID-3). */
+    private MinKycCommand minCommand(UUID userId) {
+        TestConsents.accept(consents, userId);
         String phone = "6" + String.format("%09d", ThreadLocalRandom.current().nextInt(1_000_000_000));
         return new MinKycCommand(userId, "Wallet Scenario User", LocalDate.of(1990, 1, 1), phone, "ABCPE1234F");
     }

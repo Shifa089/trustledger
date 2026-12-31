@@ -1,6 +1,7 @@
 package com.trustledger.core.shared.demo;
 
 import com.trustledger.core.shared.seed.FullWalletSeeder;
+import com.trustledger.core.shared.seed.SeedConsentVersions;
 import java.sql.Timestamp;
 import java.time.Clock;
 import org.slf4j.Logger;
@@ -25,8 +26,9 @@ public class DemoSeeder {
     private final TransactionTemplate tx;
     private final Clock clock;
 
-    public DemoSeeder(JdbcTemplate jdbc, PlatformTransactionManager transactions, Clock clock) {
-        this.writer = new FullWalletSeeder(jdbc);
+    public DemoSeeder(JdbcTemplate jdbc, PlatformTransactionManager transactions, Clock clock,
+            SeedConsentVersions consents) {
+        this.writer = new FullWalletSeeder(jdbc, consents);
         this.tx = new TransactionTemplate(transactions);
         this.clock = clock;
     }

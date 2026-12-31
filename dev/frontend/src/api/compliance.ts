@@ -20,8 +20,6 @@ export const STAFF_PAGE_SIZE = 20
 
 // --- KYC review ---
 
-export const KYC_REVIEW_STATUSES: readonly KycStatus[] = ['SUBMITTED', 'VERIFIED', 'APPROVED', 'REJECTED']
-
 export interface KycDocumentMeta {
   id: string
   type: DocumentType
@@ -37,19 +35,30 @@ export interface KycQueueItem {
   userId: string
   status: KycStatus
   documents: KycDocumentMeta[]
+  /** Required types not uploaded yet: the case can't be verified until this is empty. */
+  missingDocuments: DocumentType[]
   verifiedBy: string | null
   createdAt: string
   updatedAt: string
 }
 
-/** The review page: the address, the document metadata, and who did each step (core user IDs). */
+/** Name, date of birth and PAN from minimum KYC: masked in the case, in clear only from a reveal. */
+export interface KycIdentity {
+  fullName: string
+  dateOfBirth: string
+  pan: string
+}
+
+/** The review page: the address, the masked identity, the document metadata, and who did each step (core user IDs). */
 export interface KycReviewCase {
   id: string
   userId: string
   level: KycLevel
   status: KycStatus
   address: string | null
+  identity: KycIdentity | null
   documents: KycDocumentMeta[]
+  missingDocuments: DocumentType[]
   verifiedBy: string | null
   verifiedAt: string | null
   approvedBy: string | null
@@ -67,9 +76,13 @@ export interface DocumentLink {
   expiresAt: string
 }
 
+/** COMPLETE: every required document is there. WAITING: the customer still has to upload one. */
+export type DocumentsFilter = 'COMPLETE' | 'WAITING'
+
 export const complianceKeys = {
   kycQueueAll: ['compliance', 'kyc', 'queue'] as const,
-  kycQueue: (status: KycStatus, page: number) => ['compliance', 'kyc', 'queue', status, page] as const,
+  kycQueue: (status: KycStatus, documents: DocumentsFilter | undefined, page: number) =>
+    ['compliance', 'kyc', 'queue', status, documents, page] as const,
   kycCase: (id: string) => ['compliance', 'kyc', 'case', id] as const,
   document: (caseId: string, docId: string) => ['compliance', 'kyc', 'document', caseId, docId] as const,
   transfersAll: ['compliance', 'transfers'] as const,
@@ -77,12 +90,12 @@ export const complianceKeys = {
   wallet: (id: string) => ['compliance', 'wallet', id] as const,
 }
 
-export function useKycQueue(status: KycStatus, page: number) {
+export function useKycQueue(status: KycStatus, documents: DocumentsFilter | undefined, page: number) {
   return useQuery({
-    queryKey: complianceKeys.kycQueue(status, page),
+    queryKey: complianceKeys.kycQueue(status, documents, page),
     queryFn: () =>
       coreApi.get<ItemPage<KycQueueItem>>('/compliance/kyc-cases', {
-        query: { status, page, size: STAFF_PAGE_SIZE },
+        query: { status, documents, page, size: STAFF_PAGE_SIZE },
       }),
     placeholderData: keepPreviousData,
   })
@@ -92,6 +105,14 @@ export function useKycCase(id: string) {
   return useQuery({
     queryKey: complianceKeys.kycCase(id),
     queryFn: () => coreApi.get<KycReviewCase>(`/compliance/kyc-cases/${encodeURIComponent(id)}`),
+  })
+}
+
+/** POST .../reveal: audited on every call. gcTime 0: the clear values leave memory with the component. */
+export function useRevealIdentity(caseId: string) {
+  return useMutation({
+    mutationFn: () => coreApi.post<KycIdentity>(`/compliance/kyc-cases/${encodeURIComponent(caseId)}/reveal`),
+    gcTime: 0,
   })
 }
 

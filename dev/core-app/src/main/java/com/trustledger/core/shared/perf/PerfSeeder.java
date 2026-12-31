@@ -2,6 +2,7 @@ package com.trustledger.core.shared.perf;
 
 import com.trustledger.core.shared.Money;
 import com.trustledger.core.shared.seed.FullWalletSeeder;
+import com.trustledger.core.shared.seed.SeedConsentVersions;
 import com.trustledger.core.shared.seed.SeedWallet;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -27,8 +28,9 @@ public class PerfSeeder {
     private final TransactionTemplate tx;
     private final Clock clock;
 
-    public PerfSeeder(JdbcTemplate jdbc, PlatformTransactionManager transactions, Clock clock) {
-        this.writer = new FullWalletSeeder(jdbc);
+    public PerfSeeder(JdbcTemplate jdbc, PlatformTransactionManager transactions, Clock clock,
+            SeedConsentVersions consents) {
+        this.writer = new FullWalletSeeder(jdbc, consents);
         this.tx = new TransactionTemplate(transactions);
         this.clock = clock;
     }

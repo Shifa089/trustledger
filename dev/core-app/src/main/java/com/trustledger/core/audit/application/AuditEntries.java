@@ -5,6 +5,7 @@ import com.trustledger.core.audit.domain.AuditEntityType;
 import com.trustledger.core.audit.domain.AuditEntry;
 import com.trustledger.core.identity.ConsentRecorded;
 import com.trustledger.core.kyc.KycDocumentUploaded;
+import com.trustledger.core.kyc.KycIdentityRevealed;
 import com.trustledger.core.kyc.KycLevelUpgraded;
 import com.trustledger.core.kyc.KycSubmitted;
 import com.trustledger.core.payments.TopupCaptured;
@@ -99,6 +100,11 @@ final class AuditEntries {
     static AuditEntry of(KycDocumentUploaded event) {
         return new AuditEntry(AuditAction.KYC_DOCUMENT_UPLOADED, AuditEntityType.KYC_DOCUMENT, event.documentId(),
                 null, Map.of("caseId", event.caseId().toString(), "documentType", event.documentType()));
+    }
+
+    static AuditEntry of(KycIdentityRevealed event) {
+        return new AuditEntry(AuditAction.KYC_IDENTITY_REVEALED, AuditEntityType.KYC_CASE, event.caseId(), null,
+                Map.of("userId", event.userId().toString()));
     }
 
     static AuditEntry of(PersonalDataExportRequested event) {

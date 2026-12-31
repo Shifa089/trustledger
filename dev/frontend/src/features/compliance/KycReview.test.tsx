@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import type { KycReviewCase } from '@/api/compliance'
 import { fakeAuth, renderRoutes } from '@/test/render'
 import { CORE, problem, server } from '@/test/server'
+import { IdentityCard } from './IdentityCard'
 import { KycQueuePage } from './KycQueuePage'
 import { KycReviewPage } from './KycReviewPage'
 
@@ -19,6 +20,8 @@ function reviewCase(overrides: Partial<KycReviewCase> = {}): KycReviewCase {
     level: 'FULL',
     status: 'SUBMITTED',
     address: '12 Fake Street, Testpur 560001',
+    identity: { fullName: 'T*** C***', dateOfBirth: '****', pan: 'XXXXX1234X' },
+    missingDocuments: [],
     documents: [
       {
         id: '00000000-0000-7000-8000-0000000000d1',
@@ -209,18 +212,86 @@ describe('KycReviewPage', () => {
   })
 })
 
+describe('identity details', () => {
+  const CLEAR = { fullName: 'Test Customer', dateOfBirth: '1995-04-15', pan: 'ABCPE1234F' }
+
+  function answerReveal() {
+    let reveals = 0
+    server.use(
+      http.post(`${CORE}/compliance/kyc-cases/${CASE_ID}/reveal`, () => {
+        reveals += 1
+        return HttpResponse.json(CLEAR)
+      }),
+    )
+    return () => reveals
+  }
+
+  it('shows them masked, in clear only after Reveal, and masked again after Hide', async () => {
+    const reveals = answerReveal()
+    const { user } = setup(reviewCase())
+
+    const details = await screen.findByTestId('identity')
+    expect(details).toHaveTextContent('XXXXX1234X')
+    expect(reveals()).toBe(0)
+
+    await user.click(screen.getByRole('button', { name: 'Reveal' }))
+    await waitFor(() => {
+      expect(details).toHaveTextContent('ABCPE1234F')
+    })
+    expect(details).toHaveTextContent('Test Customer')
+    expect(details).toHaveTextContent('1995-04-15')
+
+    await user.click(screen.getByRole('button', { name: 'Hide' }))
+    expect(details).not.toHaveTextContent('ABCPE1234F')
+    // Looking again is a new request, so it is a new audit row.
+    await user.click(screen.getByRole('button', { name: 'Reveal' }))
+    await waitFor(() => {
+      expect(reveals()).toBe(2)
+    })
+  })
+
+  it('hides the clear values by themselves', async () => {
+    answerReveal()
+    renderRoutes([{ path: '/', element: <IdentityCard kycCase={reviewCase()} revealMs={50} /> }], {
+      path: '/',
+      auth: fakeAuth(['COMPLIANCE_OFFICER'], 'officer1').auth,
+    })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reveal' }))
+
+    await screen.findByText('ABCPE1234F')
+    await screen.findByText('XXXXX1234X')
+    expect(screen.queryByText('ABCPE1234F')).not.toBeInTheDocument()
+  })
+
+  it('offers no reveal on a decided case', async () => {
+    setup(reviewCase({ status: 'APPROVED' }))
+    expect(await screen.findByTestId('identity')).toHaveTextContent('XXXXX1234X')
+    expect(screen.queryByRole('button', { name: 'Reveal' })).not.toBeInTheDocument()
+  })
+
+  it("says so when nothing is stored, and can't verify a case that waits for documents", async () => {
+    setup(reviewCase({ identity: null, documents: [], missingDocuments: ['PAN_CARD'] }))
+    expect(await screen.findByText('No identity details are stored for this customer.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Verify' })).toBeDisabled()
+    expect(screen.getByText(/^Waiting for documents: PAN card/)).toBeInTheDocument()
+  })
+})
+
 describe('KycQueuePage', () => {
   it('lists the queue for the chosen status and marks cases verified by me', async () => {
     const seen: string[] = []
     server.use(
       http.get(`${CORE}/compliance/kyc-cases`, ({ request }) => {
-        const status = new URL(request.url).searchParams.get('status') ?? ''
-        seen.push(status)
+        const params = new URL(request.url).searchParams
+        const status = params.get('status') ?? ''
+        seen.push(`${status} ${params.get('documents') ?? 'ALL'}`)
         return HttpResponse.json({
           items:
             status === 'VERIFIED'
               ? [{ ...VERIFIED_BY_ME, documents: VERIFIED_BY_ME.documents }]
-              : [{ ...reviewCase(), documents: [] }],
+              : params.get('documents') === 'WAITING'
+                ? [reviewCase({ documents: [], missingDocuments: ['PAN_CARD', 'ADDRESS_PROOF'] })]
+                : [reviewCase()],
           page: 0,
           size: 20,
           totalElements: 1,
@@ -241,6 +312,9 @@ describe('KycQueuePage', () => {
     await user.click(screen.getByRole('tab', { name: 'Verified' }))
     expect(await screen.findByText('verified by you')).toBeInTheDocument()
     expect(router.state.location.search).toBe('?status=VERIFIED')
-    expect(seen).toEqual(['SUBMITTED', 'VERIFIED'])
+    await user.click(screen.getByRole('tab', { name: 'Waiting for documents' }))
+    expect(await screen.findByText(/^Missing: PAN card, /)).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?documents=WAITING')
+    expect(seen).toEqual(['SUBMITTED COMPLETE', 'VERIFIED ALL', 'SUBMITTED WAITING'])
   })
 })

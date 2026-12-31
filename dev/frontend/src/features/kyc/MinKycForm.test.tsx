@@ -162,6 +162,48 @@ describe('MinKycForm', () => {
 })
 
 describe('MinKycPage', () => {
+  it('asks for both consents first, never pre-ticked, and opens the form once they are recorded', async () => {
+    const posts: unknown[] = []
+    const versions = { TERMS: '2026-11-01', PRIVACY: '2026-11-01', MARKETING: '2026-11-01' }
+    server.use(
+      http.get(`${CORE}/kyc/me`, () => HttpResponse.json({ currentLevel: 'NONE', cases: [] })),
+      http.get(`${CORE}/me/consents`, () =>
+        HttpResponse.json({ requiredGiven: false, consents: [], policyVersions: versions }),
+      ),
+      http.post(`${CORE}/me/consents`, async ({ request }) => {
+        posts.push(await request.json())
+        return corsJson({ requiredGiven: true, consents: [], policyVersions: versions }, 201)
+      }),
+    )
+    const user = userEvent.setup()
+    renderRoutes([{ path: '/customer/kyc/min', element: <MinKycPage /> }], {
+      path: '/customer/kyc/min',
+      auth: fakeAuth(['CUSTOMER']).auth,
+    })
+
+    const terms = await screen.findByRole('checkbox', { name: 'I accept the terms of use' })
+    const privacy = screen.getByRole('checkbox', { name: 'I accept the privacy policy' })
+    const submit = screen.getByRole('button', { name: 'Accept and continue' })
+    expect(terms).not.toBeChecked()
+    expect(privacy).not.toBeChecked()
+    expect(screen.queryByLabelText('PAN')).not.toBeInTheDocument()
+
+    await user.click(terms)
+    expect(submit).toBeDisabled()
+    await user.click(privacy)
+    await user.click(submit)
+
+    expect(await screen.findByLabelText('PAN')).toBeInTheDocument()
+    expect(posts).toEqual([
+      {
+        consents: [
+          { purpose: 'TERMS', policyVersion: '2026-11-01', granted: true },
+          { purpose: 'PRIVACY', policyVersion: '2026-11-01', granted: true },
+        ],
+      },
+    ])
+  })
+
   it('takes the customer to the dashboard after a successful submit (not back to the KYC page)', async () => {
     let level: 'NONE' | 'MIN' = 'NONE'
     server.use(
@@ -180,7 +222,7 @@ describe('MinKycPage', () => {
       ],
       { path: '/customer/kyc/min', auth: fakeAuth(['CUSTOMER']).auth },
     )
-    await screen.findByText('Use fake data, this is a demo')
+    await screen.findByLabelText('PAN')
     await fillValid(user)
     await user.click(screen.getByRole('button', { name: 'Submit minimum KYC' }))
 
